@@ -6,6 +6,7 @@
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](ROADMAP.es.md)
 
 **Project:** `qa-11x-ui` (`tecno-consultores/qa-11x-ui`)  
+**Ecosystem Control Plane:** [`tecno-consultores/qa-11x-ecosystem`](https://github.com/tecno-consultores/qa-11x-ecosystem)  
 **Architecture:** Strictly read-only `SEP-1865` single-file Vue 3 + TypeScript MCP App (`< 2 MiB`, `1` model-visible tool `open_qa11x_studio`, zero external assets, `100%` local sovereignty)  
 **Active Tier & Stacks:** `standard` · `node-backend`, `vue3`
 
@@ -36,6 +37,8 @@
 - [ ] Propagate redacted error diagnostics when MCP server tools return `isError: true` in `src/app/bridge/studioBridge.ts`, and expose read-only `app_list_workspaces` (`_meta.ui.visibility: ["app"]`) to switch across configured `QA11X_WORKSPACE_ROOTS`.
 - [ ] Align `src/server/readers/sarifReader.ts` to the unified QA-11X SARIF v2.1.0 profile (R6: `result.properties.severity > result.properties.security-severity > rule.properties > level`, 4 levels `CRITICAL|HIGH|MEDIUM|LOW`, ignore `status: "rejected"`), emit an explicit `qaIgnoreScanTruncated` warning when scanning hits the 400-file cap, and add `mtime`/size caching for AST and SARIF readers.
 - [ ] Strengthen `src/server/security.ts` (`SEC-PATH-01`, `SEC-06`): eliminate symlink TOCTOU via `O_NOFOLLOW` descriptor reads and reject duplicate JSON keys during parsing.
+- [ ] Author `APPROVED` EARS feature specification (`docs/specs/features/v020-forensics-csp-and-publish.spec.md`), upgrade `.qa-11x.json` to `tier: "enterprise"` (`"ROADMAP.md": "enabled"`), fix `6` stale `github.com/sinfallas/qa-11x-*` links → `tecno-consultores/*`, align `.antigravity-plugin/plugin.json` author URL to `https://qa-11x.tecnoconsultores.net/`, and synchronize the unified `10`-repo Ecosystem block in `README.{md,es.md}`.
+- [ ] Add local `npmjs` and official MCP Registry publishing workflow (strictly local under `QA-GIT-GATE-01`, zero CI auto-publish): scope package as `@sinfallas/qa-11x-ui` with `"publishConfig": { "access": "public" }` and `"mcpName"`, create `server.json`, add ephemeral Docker `scripts/publicar-mcp.sh`, and wire `make publish-mcp{,-dry}` + `make publish-mcp-registry{,-dry}` with BATS dry-run coverage.
 - [ ] Implement embedded offline laboratory in `tests/lab/` with `make qa-lab` (`< 60s`, live MCP stdio on `:ro` fixtures + Zero-Footprint check) and separated `make qa-lab-e2e` (Playwright + `@axe-core/playwright` Dark/Light WCAG 2.1 AA).
 
 ### Exit Criteria

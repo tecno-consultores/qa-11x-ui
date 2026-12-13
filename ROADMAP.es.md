@@ -6,6 +6,7 @@
 > 🌐 **Idioma:** [🇺🇸 English (Canonical)](ROADMAP.md) · **Español (Espejo 1:1)**
 
 **Proyecto:** `qa-11x-ui` (`tecno-consultores/qa-11x-ui`)  
+**Plano de Control del Ecosistema:** [`tecno-consultores/qa-11x-ecosystem`](https://github.com/tecno-consultores/qa-11x-ecosystem)  
 **Arquitectura:** MCP App `SEP-1865` estrictamente solo-lectura en archivo único Vue 3 + TypeScript (`< 2 MiB`, `1` tool visible al modelo `open_qa11x_studio`, cero activos externos, soberanía `100%` local)  
 **Tier Activo y Stacks:** `standard` · `node-backend`, `vue3`
 
@@ -36,6 +37,8 @@
 - [ ] Propagar diagnósticos de error redactados cuando las tools MCP devuelvan `isError: true` en `src/app/bridge/studioBridge.ts`, y exponer `app_list_workspaces` (`_meta.ui.visibility: ["app"]`) solo-lectura para cambiar entre los directorios configurados en `QA11X_WORKSPACE_ROOTS`.
 - [ ] Alinear `src/server/readers/sarifReader.ts` al perfil único QA-11X SARIF v2.1.0 (R6: `result.properties.severity > result.properties.security-severity > rule.properties > level`, 4 niveles `CRITICAL|HIGH|MEDIUM|LOW`, ignorar `status: "rejected"`), emitir aviso explícito `qaIgnoreScanTruncated` al alcanzar el tope de 400 archivos y añadir caché por `mtime`/tamaño para los lectores AST y SARIF.
 - [ ] Reforzar `src/server/security.ts` (`SEC-PATH-01`, `SEC-06`): eliminar ventana TOCTOU de symlinks mediante lecturas con descriptor `O_NOFOLLOW` y rechazar claves JSON duplicadas al parsear.
+- [ ] Redactar especificación EARS `APPROVED` (`docs/specs/features/v020-forensics-csp-and-publish.spec.md`), subir `.qa-11x.json` a `tier: "enterprise"` (`"ROADMAP.md": "enabled"`), corregir `6` enlaces obsoletos `github.com/sinfallas/qa-11x-*` → `tecno-consultores/*`, alinear la URL en `.antigravity-plugin/plugin.json` a `https://qa-11x.tecnoconsultores.net/` y sincronizar el bloque unificado de `10` repositorios en `README.{md,es.md}`.
+- [ ] Añadir flujo local de publicación en `npmjs` y el MCP Registry oficial (estrictamente local bajo `QA-GIT-GATE-01`, cero auto-publicación en CI): renombrar el paquete a `@sinfallas/qa-11x-ui` con `"publishConfig": { "access": "public" }` y `"mcpName"`, crear `server.json`, añadir `scripts/publicar-mcp.sh` en Docker efímero y conectar `make publish-mcp{,-dry}` + `make publish-mcp-registry{,-dry}` con cobertura BATS en modo dry-run.
 - [ ] Implementar el laboratorio embebido offline en `tests/lab/` con `make qa-lab` (`< 60s`, MCP stdio vivo sobre fixtures `:ro` + verificación Zero-Footprint) y `make qa-lab-e2e` separado (Playwright + `@axe-core/playwright` Dark/Light WCAG 2.1 AA).
 
 ### Criterios de Salida
