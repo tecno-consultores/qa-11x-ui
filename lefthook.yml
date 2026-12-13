@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Lefthook Git hooks — strictly serialized (QA_MAX_CONCURRENT_CONTAINERS=1)
+
+pre-commit:
+  parallel: false
+  commands:
+    qa-lint:
+      glob: "{src/**/*.{ts,vue,css},tests/**/*.ts,e2e/**/*.{ts,mjs},scripts/**/*.{sh,mjs}}"
+      run: make qa-lint
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: |-
+        bash -c 'first_line=$(head -n 1 "$1"); [ "${#first_line}" -le 100 ] && { printf "%s\n" "$first_line" | grep -Eq "^(Merge |Revert \")" || printf "%s\n" "$first_line" | grep -Eq "^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|security)(\([a-z0-9._/-]+\))?!?: .{1,100}$"; } || { echo "❌ [Conventional Commits] Required format (<= 100 chars): type(scope?): subject" >&2; exit 1; }' _ {1}
+
+pre-push:
+  parallel: false
+  commands:
+    qa-all:
+      run: make qa-all

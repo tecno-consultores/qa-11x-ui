@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "qa-11x-ui": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/../dist/server/index.js", "--stdio"]
+    }
+  }
+}

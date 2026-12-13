@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# QA-11X Standard .gitignore
+
+# Node / pnpm / Vite / Build
+node_modules/
+dist/
+coverage/
+.vite/
+.eslintcache
+.nyc_output/
+.stryker-tmp/
+*.tsbuildinfo
+
+# Playwright & QA Reports
+playwright-report/
+test-results/
+blob-report/
+reports/
+lhci-reports/
+psi-reports/
+
+# QA-11X Mandatory Governance & Ephemeral State
+.agents/ACTIVE_TASK.md
+.agents/.qa-evidence.json
+.agents/.qa-11x-version
+.agents/.cache/
+.agents/backups/
+.agents/proposals/
+.agents/artifacts/
+.agents/tmp/
+.agents/mcp_config.json
+graphify-out/
+*.11x-backup
+*.11x-incoming
+.agents/**/*.bak
+
+# Environment & Local Secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

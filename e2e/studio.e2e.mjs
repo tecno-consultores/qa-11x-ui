@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+//
+// Real Chromium Playwright + @axe-core/playwright WCAG 2.1 AA E2E verification.
+// Runs 100% offline inside mcr.microsoft.com/playwright:v1.65.2-noble at 1280x720.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as path from 'node:path';
+
+const REPO_ROOT = process.cwd();
+const BUNDLE_PATH = path.join(REPO_ROOT, 'dist', 'app', 'studio.html');
+const req = createRequire(path.join(REPO_ROOT, 'package.json'));
+const { chromium } = req('@playwright/test');
+const { default: AxeBuilder } = req('@axe-core/playwright');
+
+assert.ok(fs.existsSync(BUNDLE_PATH), `Single-file bundle missing: ${BUNDLE_PATH}`);
+const html = fs.readFileSync(BUNDLE_PATH, 'utf8');
+
+function parseScale(transformAttr) {
+  const m = /scale\(([0-9.]+)\)/.exec(transformAttr || '');
+  return m ? Number(m[1]) : Number.NaN;
+}
+
+async function auditAllTabsAxe(page, themeName) {
+  for (const tabId of ['gates', 'ast', 'forensics', 'sarif']) {
+    await page.click(`#tab-${tabId}`);
+    await page.locator(`#panel-${tabId}`).waitFor({ state: 'visible' });
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    assert.deepEqual(
+      axe.violations,
+      [],
+      `WCAG 2.1 AA violations on tab=${tabId} theme=${themeName}: ${JSON.stringify(axe.violations, null, 2)}`
+    );
+  }
+}
+
+const browser = await chromium.launch({ headless: true });
+
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+
+  const consoleErrors = [];
+  const pageErrors = [];
+  const failedRequests = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('requestfailed', (request) => failedRequests.push(request.url()));
+
+  await page.setContent(html, { waitUntil: 'load' });
+  await page.locator('#panel-gates').waitFor({ state: 'visible' });
+
+  // 1. Dark theme WCAG 2.1 AA across all 4 tabs
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await auditAllTabsAxe(page, 'dark');
+
+  // 2. Light theme toggle + WCAG 2.1 AA across all 4 tabs
+  await page.click('[data-testid="theme-toggle"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await auditAllTabsAxe(page, 'light');
+
+  // Switch back to dark for interactive geometry checks
+  await page.click('[data-testid="theme-toggle"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+
+  // 3. In-flow footer geometry & zero horizontal overflow at 1280x720
+  await page.click('#tab-ast');
+  await page.locator('#ast-svg').waitFor({ state: 'visible' });
+  const layoutMetrics = await page.evaluate(() => {
+    const svg = document.getElementById('ast-svg');
+    const footer = document.querySelector('footer');
+    const main = document.querySelector('main');
+    const footerStyle = footer ? getComputedStyle(footer) : null;
+    const footerBox = footer?.getBoundingClientRect();
+    const mainBox = main?.getBoundingClientRect();
+    return {
+      viewBox: svg?.getAttribute('viewBox') ?? '',
+      hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      footerPosition: footerStyle?.position ?? '',
+      footerCollidesMain:
+        footerBox && mainBox ? footerBox.top < mainBox.bottom - 1 : true,
+    };
+  });
+  assert.match(layoutMetrics.viewBox, /^0 0 \d+ \d+$/, 'svg#ast-svg must define valid viewBox');
+  assert.equal(layoutMetrics.hasHorizontalOverflow, false, 'Zero horizontal overflow at 1280x720');
+  assert.notEqual(layoutMetrics.footerPosition, 'fixed', 'Footer must be in-flow (UI-11X-01)');
+  assert.equal(layoutMetrics.footerCollidesMain, false, 'Footer must not collide with <main>');
+
+  // 4. AST interactive zoom clamping [0.35, 2.5] + keyboard shortcuts + Enter/Space node selection
+  const readScale = async () => parseScale(await page.locator('#ast-viewport').getAttribute('transform'));
+  assert.equal(await readScale(), 1);
+  for (let i = 0; i < 12; i += 1) {
+    await page.click('#ast-zoom-in');
+  }
+  assert.equal(await readScale(), 2.5, 'Zoom-in must clamp at 2.5');
+  for (let i = 0; i < 18; i += 1) {
+    await page.click('#ast-zoom-out');
+  }
+  assert.equal(await readScale(), 0.35, 'Zoom-out must clamp at 0.35');
+  await page.click('#ast-zoom-reset');
+  assert.equal(await readScale(), 1, 'Zoom-reset must restore 1');
+
+  const canvasRegion = page.locator('.ast-canvas-wrap');
+  await canvasRegion.focus();
+  await page.keyboard.press('+');
+  assert.ok((await readScale()) > 1.15, 'Keyboard + must zoom in');
+  await page.keyboard.press('0');
+  assert.equal(await readScale(), 1, 'Keyboard 0 must reset zoom');
+
+  const targetNode = page.locator('g[data-node-id="fn:security:resolveWorkspaceRoot"]');
+  await targetNode.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#ast-detail-panel').getByText('resolveWorkspaceRoot').first().waitFor({ state: 'visible' });
+
+  const secondNode = page.locator('g[data-node-id="fn:workspaceReader:loadWorkspaceState"]');
+  await secondNode.focus();
+  await page.keyboard.press('Space');
+  await page.locator('#ast-detail-panel').getByText('loadWorkspaceState').first().waitFor({ state: 'visible' });
+
+  await page.click('[data-testid="send-focus-btn"]');
+  await page.locator('footer').getByText('loadWorkspaceState').waitFor({ state: 'visible' });
+
+  // 5. Forensics & SARIF live filter verification
+  await page.click('#tab-forensics');
+  await page.selectOption('#forensics-dimension-filter', 'repeated_work');
+  assert.equal(await page.locator('#panel-forensics tbody tr').count(), 1);
+
+  await page.click('#tab-sarif');
+  await page.selectOption('#sarif-severity-filter', 'HIGH');
+  assert.equal(await page.locator('#panel-sarif tbody tr').count(), 1);
+  await page.fill('#sarif-search-input', 'SEC-PATH-01');
+  assert.equal(await page.locator('#panel-sarif tbody tr').count(), 1);
+
+  // 6. Explicit Refresh button + zero console/page/network errors
+  await page.click('[data-testid="refresh-btn"]');
+  assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
+  assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);
+  assert.deepEqual(failedRequests, [], `Failed network requests: ${failedRequests.join('; ')}`);
+
+  process.stdout.write(
+    '✅ [Playwright + Axe WCAG 2.1 AA] All 4 tabs verified in Dark & Light at 1280x720 (0 violations, AST zoom [0.35, 2.5], keyboard Enter/Space, 0 console/network errors)\n'
+  );
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,17 @@
+{
+  "name": "qa-11x-ui",
+  "displayName": "QA-11X Studio (Read-Only)",
+  "version": "0.1.0",
+  "description": "Read-only SEP-1865 MCP App visual studio for QA-11X Gates & Flight Recorder, AST Blast-Radius Explorer, Session Forensics, and SARIF Hygiene.",
+  "suggestedPrompts": [
+    "Open QA-11X Studio on the Gates & Flight Recorder tab",
+    "Inspect this repository's AST blast radius in QA-11X Studio",
+    "Review Session Forensics and SARIF hygiene in QA-11X Studio"
+  ],
+  "author": {
+    "name": "Jesus Palencia (Tecno Consultores)",
+    "url": "https://www.tecnoconsultores.net/qa-11x/"
+  },
+  "homepage": "https://github.com/tecno-consultores/qa-11x-ui",
+  "repository": "https://github.com/tecno-consultores/qa-11x-ui"
+}

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Verification-only CI workflow (QA-GIT-GATE-01: zero deploy, zero publish, read-only token)
+
+name: QA-11X Verification CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-qa-11x-ui:
+    name: Rule Zero Docker QA (Lint, Unit >=95%, MCP Stdio, Playwright + Axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install locked dependencies inside pinned Node 26 container
+        run: make deps
+
+      - name: Run full offline Rule Zero QA suite (build, lint, unit, E2E)
+        run: make qa-all
