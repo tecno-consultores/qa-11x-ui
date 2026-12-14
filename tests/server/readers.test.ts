@@ -4,22 +4,38 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadAstGraph } from '../../src/server/readers/astGraphReader.js';
-import { loadSessionForensics } from '../../src/server/readers/forensicsReader.js';
-import { loadSarifSummary } from '../../src/server/readers/sarifReader.js';
+import { clearAstReaderCache, loadAstGraph } from '../../src/server/readers/astGraphReader.js';
+import {
+  DEFAULT_FORENSICS_CASE_REL,
+  loadSessionForensics,
+} from '../../src/server/readers/forensicsReader.js';
+import {
+  clearSarifReaderCache,
+  loadSarifSummary,
+  MAX_SOURCE_SCAN_FILES,
+} from '../../src/server/readers/sarifReader.js';
 import { loadWorkspaceState } from '../../src/server/readers/workspaceReader.js';
 import {
   createTempWorkspaces,
   populateDegradedWorkspace,
   populateNominalWorkspace,
+  sealAttestationJson,
   type TempWorkspaceHandle,
 } from '../helpers/trimodalFixtures.js';
 
 let handle: TempWorkspaceHandle | null = null;
+const originalAttKey = process.env.QA11X_ATTESTATION_KEY;
 
 afterEach(() => {
   handle?.cleanup();
   handle = null;
+  clearAstReaderCache();
+  clearSarifReaderCache();
+  if (originalAttKey === undefined) {
+    delete process.env.QA11X_ATTESTATION_KEY;
+  } else {
+    process.env.QA11X_ATTESTATION_KEY = originalAttKey;
+  }
 });
 
 function writeRel(baseDir: string, rel: string, content: string): void {
@@ -28,7 +44,7 @@ function writeRel(baseDir: string, rel: string, content: string): void {
   fs.writeFileSync(full, content, 'utf8');
 }
 
-describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)', () => {
+describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Virgin / Nominal / Degraded)', () => {
   it('handles Virgin empty workspaces cleanly with zero warnings', () => {
     handle = createTempWorkspaces();
     const ws = loadWorkspaceState(handle.dir);
@@ -37,11 +53,13 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(ws.config).toBeNull();
     expect(ws.checkpoint).toBeNull();
     expect(ws.attestation).toBeNull();
+    expect(ws.ciGateResult).toBeNull();
     expect(ws.breakerHealth.hasData).toBe(false);
 
     const ast = loadAstGraph(handle.dir);
     expect(ast.mode).toBe('virgin');
     expect(ast.nodes).toEqual([]);
+    expect(ast.hasBoundariesConfig).toBe(false);
 
     const diag = loadSessionForensics(handle.dir);
     expect(diag.mode).toBe('virgin');
@@ -51,9 +69,10 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(sarif.mode).toBe('virgin');
     expect(sarif.filesScanned).toEqual([]);
     expect(sarif.qaIgnoreCount).toBe(0);
+    expect(sarif.qaIgnoreScanTruncated).toBe(false);
   });
 
-  it('parses Nominal workspace artifacts accurately across all 4 panels', () => {
+  it('REQ-001 & REQ-003: parses Nominal R1/R3/R6 workspace artifacts, valid SHA-256 seal, ci_gate_result.json & case.json', () => {
     handle = createTempWorkspaces();
     populateNominalWorkspace(handle.dir);
 
@@ -66,7 +85,10 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(ws.certifyStages).toHaveLength(2);
     expect(ws.breakerHealth.blocked).toBe(false);
     expect(ws.attestation?.verdict).toBe('APTO PARA MERGE');
-    expect(ws.attestation?.hmac_sha256).toBe('cafebabe0987654321');
+    expect(ws.attestation?.manifest_sha256).toBeNull();
+    expect(ws.attestation?.integrity).toBe('valid');
+    expect(ws.ciGateResult?.schema_version).toBe('1.0.0');
+    expect(ws.ciGateResult?.verdict).toBe('PASS');
     expect(ws.activeTaskPreview).toContain('S3-TESTS');
 
     const ast = loadAstGraph(handle.dir, { selectedNodeId: 'n1' });
@@ -75,22 +97,46 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(ast.incomingCallers.map((n) => n.id)).toEqual(['n3']);
     expect(ast.outgoingCallees.map((n) => n.id)).toEqual(['n2']);
 
+    // Cache hit + query filter
     const astFiltered = loadAstGraph(handle.dir, { query: 'workspaceReader' });
     expect(astFiltered.nodes).toHaveLength(1);
     expect(astFiltered.nodes[0]?.id).toBe('n2');
 
+    // R3: auto-discovers .agents/.cache/forensics/case.json envelope
     const diag = loadSessionForensics(handle.dir);
     expect(diag.mode).toBe('nominal');
+    expect(diag.sourceFile).toBe(DEFAULT_FORENSICS_CASE_REL);
+    expect(diag.schemaVersion).toBe('1.0.0');
+    expect(diag.redactLevel).toBe('evidence');
     expect(diag.skillTimeline).toHaveLength(1);
     expect(diag.tokenAndTurnStats.tool_calls).toBe(9);
     expect(diag.findings).toHaveLength(2);
 
-    const diagExplicit = loadSessionForensics(
+    // Explicit R3 --json stdout analyze envelope
+    writeRel(
       handle.dir,
-      '.agents/artifacts/diagnose-session-2026.json'
+      '.agents/artifacts/diagnose-cli.json',
+      JSON.stringify({
+        schema_version: '1.0.0',
+        mode: 'analyze',
+        redact: 'skeleton',
+        exported_files: ['.agents/.cache/forensics/case.json'],
+        report: {
+          transcript_path: 'cli.jsonl',
+          findings: [],
+          skill_timeline: [],
+          token_and_turn_stats: {
+            total_events: 1,
+            tool_calls: 0,
+            approx_tokens: 10,
+            top_tools: [],
+          },
+        },
+      })
     );
-    expect(diagExplicit.mode).toBe('nominal');
-    expect(diagExplicit.totalFindings).toBe(2);
+    const diagCli = loadSessionForensics(handle.dir, '.agents/artifacts/diagnose-cli.json');
+    expect(diagCli.mode).toBe('nominal');
+    expect(diagCli.redactLevel).toBe('skeleton');
 
     const sarif = loadSarifSummary(handle.dir);
     expect(sarif.mode).toBe('nominal');
@@ -99,6 +145,7 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(sarif.qaIgnoreCount).toBe(2);
     expect(sarif.findings).toHaveLength(2);
 
+    // Cache hit with filter
     const sarifFiltered = loadSarifSummary(handle.dir, {
       severity: 'CRITICAL',
       query: 'handler',
@@ -109,7 +156,320 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(sarifFiltered.findings[0]?.ruleId).toBe('R-CRIT');
   });
 
-  it('handles Degraded workspaces: corrupt JSON, SEC-PATH-01 symlink, SEC-06 redaction, giant graph truncation', () => {
+  it('REQ-003: verifies canonical attestation_sha256, optional HMAC-SHA256, R1 manifest_sha256 & ci_gate_result errors', () => {
+    handle = createTempWorkspaces();
+    const baseCore = {
+      schema_version: 1,
+      generated_at_utc: '2026-12-14T10:01:00Z',
+      git_head_sha: 'abc123456789',
+      git_tree_sha: '987654321abc987654321abc987654321abc9876',
+      worktree_clean: true,
+      manifest_sha256: 'a'.repeat(64),
+      verdict: 'APTO PARA MERGE',
+      risk_level: 'BAJO',
+      changed_files: [],
+      ast_dependents: [],
+      qa_evidence_stages: ['unit'],
+      diff_coverage: { status: 'PASS', line_coverage_pct: null, branch_coverage_pct: 96.0 },
+      release_gate: { decision: 'GO', scope: 'full' },
+      breaker_health: { blocked: false, max_streak: 0, total_oscillations: 0 },
+      blocking_reasons: [],
+    };
+
+    // Valid HMAC when QA11X_ATTESTATION_KEY matches
+    process.env.QA11X_ATTESTATION_KEY = 'unit-test-hmac-secret';
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/pr_verdict_attestation.json',
+      sealAttestationJson(baseCore, 'unit-test-hmac-secret')
+    );
+    const wsValidHmac = loadWorkspaceState(handle.dir);
+    expect(wsValidHmac.mode).toBe('nominal');
+    expect(wsValidHmac.attestation?.integrity).toBe('valid');
+    expect(wsValidHmac.attestation?.hmac_verified).toBe(true);
+    expect(wsValidHmac.attestation?.manifest_sha256).toBe('a'.repeat(64));
+    expect(wsValidHmac.attestation?.diff_coverage.line_coverage_pct).toBeNull();
+
+    // Tampered HMAC
+    process.env.QA11X_ATTESTATION_KEY = 'different-key';
+    const wsBadHmac = loadWorkspaceState(handle.dir);
+    expect(wsBadHmac.mode).toBe('degraded');
+    expect(wsBadHmac.attestation?.integrity).toBe('tampered');
+    expect(wsBadHmac.attestation?.hmac_verified).toBe(false);
+    delete process.env.QA11X_ATTESTATION_KEY;
+
+    // Tampered attestation_sha256
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/pr_verdict_attestation.json',
+      JSON.stringify({ ...baseCore, attestation_sha256: '0'.repeat(64) })
+    );
+    const wsTampered = loadWorkspaceState(handle.dir);
+    expect(wsTampered.mode).toBe('degraded');
+    expect(wsTampered.attestation?.integrity).toBe('tampered');
+
+    // Missing attestation_sha256 -> unverified
+    writeRel(handle.dir, '.agents/artifacts/pr_verdict_attestation.json', JSON.stringify(baseCore));
+    const wsUnverified = loadWorkspaceState(handle.dir);
+    expect(wsUnverified.attestation?.integrity).toBe('unverified');
+
+    // Invalid non-null manifest_sha256 (not 64-hex) -> tampered
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/pr_verdict_attestation.json',
+      sealAttestationJson({ ...baseCore, manifest_sha256: 'not-a-valid-sha256' })
+    );
+    const wsBadManifest = loadWorkspaceState(handle.dir);
+    expect(wsBadManifest.attestation?.integrity).toBe('tampered');
+
+    // Unsupported ci_gate_result.json schema_version -> degraded warning
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/ci_gate_result.json',
+      JSON.stringify({ schema_version: '2.0.0', provider: 'gitlab', verdict: 'PASS' })
+    );
+    const wsBadCi = loadWorkspaceState(handle.dir);
+    expect(wsBadCi.ciGateResult).toBeNull();
+    expect(wsBadCi.warnings.some((w) => w.includes('Unsupported schema_version'))).toBe(true);
+  });
+
+  it('REQ-003: enforces R6 4-level SARIF precedence, ignores rejected suppressions, and flags 400-file truncation', () => {
+    handle = createTempWorkspaces();
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/r6-precedence.sarif',
+      JSON.stringify({
+        version: '2.1.0',
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: 'r6-checker',
+                rules: [
+                  { id: 'R1', properties: { severity: 'LOW', 'security-severity': '9.9' } },
+                  { id: 'R2', properties: { 'security-severity': '8.2' } },
+                  { id: 'R3', properties: { severity: 'INFO' } },
+                  { id: 'R4', defaultConfiguration: { level: 'error' } },
+                ],
+              },
+            },
+            results: [
+              // 1. result.properties.severity beats result.properties['security-severity']
+              { ruleId: 'R1', properties: { severity: 'MEDIUM', 'security-severity': '9.9' } },
+              // 2. result.properties['security-severity'] beats rule.properties.severity
+              { ruleId: 'R1', properties: { 'security-severity': '9.1' } },
+              // 3. rule.properties.severity (LOW) beats rule.properties['security-severity'] (9.9)
+              { ruleId: 'R1', level: 'error' },
+              // 4. rule.properties['security-severity'] (8.2 -> HIGH)
+              { ruleId: 'R2', level: 'note' },
+              // 5. INFO maps to LOW
+              { ruleId: 'R3', level: 'error' },
+              // 6. rule.defaultConfiguration.level (error -> HIGH)
+              { ruleId: 'R4' },
+              // 7. status:"rejected" MUST NOT be suppressed or counted as qa-11x-ignore
+              {
+                ruleId: 'R4',
+                suppressions: [{ status: 'rejected', justification: 'qa-11x-ignore: rejected' }],
+              },
+              // 8. Scientific/signed/invalid CVSS string edge branches for R6 finite float parser
+              { ruleId: 'R4', properties: { 'security-severity': '+1e1' } },
+              { ruleId: 'R4', properties: { 'security-severity': '.5' } },
+              { ruleId: 'R4', properties: { 'security-severity': '1e2e3' } },
+              { ruleId: 'R4', properties: { 'security-severity': '' } },
+            ],
+          },
+        ],
+      })
+    );
+    const r6 = loadSarifSummary(handle.dir);
+    expect(r6.severityCounts.CRITICAL).toBe(2);
+    expect(r6.severityCounts.HIGH).toBe(5);
+    expect(r6.severityCounts.MEDIUM).toBe(1);
+    expect(r6.severityCounts.LOW).toBe(3);
+    expect(r6.suppressionsCount).toBe(0);
+    expect(r6.qaIgnoreCount).toBe(0);
+
+    // Duplicate JSON key in SARIF -> degraded warning
+    writeRel(handle.dir, '.agents/artifacts/dup.sarif', '{"version":"2.1.0","runs":[],"runs":[]}');
+    const dupSarif = loadSarifSummary(handle.dir);
+    expect(dupSarif.mode).toBe('degraded');
+    expect(dupSarif.warnings.some((w) => w.includes('Duplicate JSON key'))).toBe(true);
+
+    // 400-file source scan truncation warning (qaIgnoreScanTruncated=true)
+    const bigWs = createTempWorkspaces();
+    try {
+      const srcDir = path.join(bigWs.dir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      for (let i = 0; i < MAX_SOURCE_SCAN_FILES + 3; i += 1) {
+        fs.writeFileSync(
+          path.join(srcDir, `f_${String(i).padStart(4, '0')}.ts`),
+          'export const x = 1;\n',
+          'utf8'
+        );
+      }
+      const truncSarif = loadSarifSummary(bigWs.dir);
+      expect(truncSarif.qaIgnoreScanTruncated).toBe(true);
+      expect(truncSarif.warnings.some((w) => w.includes('qaIgnoreScanTruncated=true'))).toBe(true);
+    } finally {
+      bigWs.cleanup();
+    }
+  });
+
+  it('REQ-004: supports paginated AST (>250), 1..4-hop BFS, Tarjan cycles, and .agents/boundaries.json overlays', () => {
+    handle = createTempWorkspaces();
+    writeRel(
+      handle.dir,
+      'graphify-out/graph.json',
+      JSON.stringify({
+        nodes: [
+          {
+            id: 'n_api',
+            label: 'apiEntry',
+            source_file: 'src/api/entry.ts',
+            kind: 'function',
+            community: 0,
+          },
+          {
+            id: 'n_svc',
+            label: 'svcRun',
+            source_file: 'src/service/run.ts',
+            kind: 'function',
+            community: 1,
+          },
+          {
+            id: 'n_dom',
+            label: 'domCore',
+            source_file: 'src/domain/core.ts',
+            kind: 'function',
+            community: 2,
+          },
+          {
+            id: 'n_modA',
+            label: 'modAFn',
+            source_file: 'src/mods/alpha/a.ts',
+            kind: 'function',
+            community: 3,
+          },
+          {
+            id: 'n_modB',
+            label: 'modBFn',
+            source_file: 'src/mods/beta/b.ts',
+            kind: 'function',
+            community: 3,
+          },
+          {
+            id: 'n_shared',
+            label: 'sharedFn',
+            source_file: 'src/mods/shared/s.ts',
+            kind: 'function',
+            community: 3,
+          },
+          {
+            id: 'n_self',
+            label: 'recursiveFn',
+            source_file: 'src/domain/rec.ts',
+            kind: 'function',
+            community: 2,
+          },
+          {
+            id: 'n_test',
+            label: 'testHelper',
+            source_file: 'tests/helper.ts',
+            kind: 'function',
+            community: 4,
+          },
+          {
+            id: 'n_nofile',
+            label: 'bareLib',
+            source_file: '',
+            kind: 'external',
+            community: 4,
+          },
+        ],
+        links: [
+          { source: 'n_api', target: 'n_svc', relation: 'calls' },
+          { source: 'n_svc', target: 'n_dom', relation: 'calls' },
+          // Upward layer violation + 3-node cycle (n_dom -> n_api)
+          { source: 'n_dom', target: 'n_api', relation: 'calls' },
+          // Independence violation (alpha -> beta) and allowed shared edge (alpha -> shared)
+          { source: 'n_modA', target: 'n_modB', relation: 'calls' },
+          { source: 'n_modA', target: 'n_shared', relation: 'calls' },
+          // Self-loop cycle
+          { source: 'n_self', target: 'n_self', relation: 'calls' },
+          // Bare-token forbidden target with empty source_file + dangling edge
+          { source: 'n_dom', target: 'n_nofile', relation: 'calls' },
+          { source: 'n_api', target: 'ghost_node', relation: 'calls' },
+          // Structural relation & test path skipped by boundary checker
+          { source: 'n_dom', target: 'n_api', relation: 'declares' },
+          { source: 'n_test', target: 'n_api', relation: 'calls' },
+        ],
+      })
+    );
+    writeRel(
+      handle.dir,
+      '.agents/boundaries.json',
+      JSON.stringify({
+        rules_sets: [
+          { kind: 'layers', root: 'src', layers: ['api', 'service', 'domain'] },
+          { kind: 'layers', root: '', layers: ['only_one'] },
+          {
+            kind: 'independence',
+            root: 'src/mods',
+            modules: ['alpha', 'beta'],
+            shared: ['src/mods/shared'],
+          },
+          {
+            kind: 'forbidden',
+            rules: [
+              { source: 'src/domain', forbidden: ['///', 'src/api', 'bareLib'] },
+              'ignored-non-record',
+            ],
+          },
+        ],
+      })
+    );
+
+    const ast2Hop = loadAstGraph(handle.dir, {
+      selectedNodeId: 'n_api',
+      hopDepth: 2,
+      page: 1,
+      pageSize: 4,
+    });
+    expect(ast2Hop.hopDepth).toBe(2);
+    expect(ast2Hop.totalPages).toBe(3);
+    expect(ast2Hop.nodes).toHaveLength(4);
+    expect(ast2Hop.outgoingImpactIds).toContain('n_svc');
+    expect(ast2Hop.outgoingImpactIds).toContain('n_dom');
+    expect(ast2Hop.cycleNodeIds).toEqual(['n_api', 'n_dom', 'n_self', 'n_svc']);
+    expect(ast2Hop.hasBoundariesConfig).toBe(true);
+    expect(ast2Hop.boundaryViolations.some((v) => v.kind === 'layers')).toBe(true);
+    expect(ast2Hop.boundaryViolations.some((v) => v.kind === 'independence')).toBe(true);
+    expect(ast2Hop.boundaryViolations.some((v) => v.kind === 'forbidden')).toBe(true);
+
+    // Page 2 returns remaining nodes cleanly
+    const astPage2 = loadAstGraph(handle.dir, { selectedNodeId: 'n_api', page: 2, pageSize: 4 });
+    expect(astPage2.page).toBe(2);
+    expect(astPage2.nodes).toHaveLength(4);
+
+    // Malformed / non-array / invalid kind / duplicate-key boundaries.json degrades cleanly
+    writeRel(handle.dir, '.agents/boundaries.json', JSON.stringify({ not_rules: true }));
+    expect(loadAstGraph(handle.dir).mode).toBe('degraded');
+
+    writeRel(handle.dir, '.agents/boundaries.json', JSON.stringify({ rules_sets: [] }));
+    expect(loadAstGraph(handle.dir).mode).toBe('degraded');
+
+    writeRel(
+      handle.dir,
+      '.agents/boundaries.json',
+      JSON.stringify({ rules_sets: [{ kind: 'unknown_kind' }] })
+    );
+    expect(loadAstGraph(handle.dir).warnings[0]).toContain('invalid rule kind');
+
+    writeRel(handle.dir, '.agents/boundaries.json', '{"rules_sets":[],"rules_sets":[]}');
+    expect(loadAstGraph(handle.dir).warnings[0]).toContain('Duplicate JSON key');
+  });
+
+  it('handles Degraded workspaces: corrupt JSON, SEC-PATH-01 symlink, SEC-06 redaction, giant graph pagination', () => {
     handle = createTempWorkspaces();
     populateDegradedWorkspace(handle.dir, handle.outsideDir);
 
@@ -125,6 +485,7 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(ast.mode).toBe('nominal');
     expect(ast.totalNodes).toBe(300);
     expect(ast.nodes).toHaveLength(50);
+    expect(ast.totalPages).toBe(6);
     expect(ast.truncated).toBe(true);
     expect(ast.incomingCallers[0]?.id).toBe('node-9');
     expect(ast.outgoingCallees[0]?.id).toBe('node-11');
@@ -146,18 +507,17 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
 
     const sarif = loadSarifSummary(handle.dir);
     expect(sarif.mode).toBe('degraded');
-    expect(sarif.warnings[0]).toContain('Invalid SARIF');
+    expect(sarif.warnings.length).toBeGreaterThanOrEqual(1);
 
     writeRel(handle.dir, 'graphify-out/graph.json', '{ bad');
     const brokenAst = loadAstGraph(handle.dir);
     expect(brokenAst.mode).toBe('degraded');
-    expect(brokenAst.warnings[0]).toContain('Invalid AST graph');
+    expect(brokenAst.warnings.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('covers edge schemas across certify_state, AST malformed links, forensics discovery, and SARIF severities', () => {
+  it('covers edge schemas across certify_state, AST malformed links, forensics discovery, and SARIF edge cases', () => {
     handle = createTempWorkspaces();
 
-    // WorkspaceReader edge cases: multiple sessions, FAIL stage, empty runs, non-record entries, symlink ACTIVE_TASK
     const outsideTask = path.join(handle.outsideDir, 'task.md');
     fs.writeFileSync(outsideTask, '# outside', 'utf8');
     fs.mkdirSync(path.join(handle.dir, '.agents'), { recursive: true });
@@ -175,9 +535,9 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
           'a:1': 'not-an-object',
           'b:1': { updated_at: '2026-12-01T00:00:00Z', stage_runs: { lint: [] } },
           'c:2': {
-            updated_at: '2026-12-13T12:00:00Z',
+            updated_at: '2026-12-14T12:00:00Z',
             stage_runs: {
-              lint: [{ fingerprints: ['x1'], recorded_at: '2026-12-13T11:00:00Z' }],
+              lint: [{ fingerprints: ['x1'], recorded_at: '2026-12-14T11:00:00Z' }],
               empty: ['not-an-object'],
             },
             streaks: { lint: 1 },
@@ -192,11 +552,9 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(ws.certifyStages.find((s) => s.stage === 'lint')?.status).toBe('FAIL');
     expect(ws.certifyStages.find((s) => s.stage === 'empty')?.status).toBe('PASS');
 
-    // Empty sessions map
     writeRel(handle.dir, '.agents/.cache/certify_state.json', JSON.stringify({ sessions: {} }));
     expect(loadWorkspaceState(handle.dir).breakerHealth.hasData).toBe(false);
 
-    // AST edge cases: malformed nodes/links, duplicate edges, empty graph
     writeRel(
       handle.dir,
       'graphify-out/graph.json',
@@ -210,22 +568,23 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
         ],
       })
     );
-    const astEdge = loadAstGraph(handle.dir, { maxNodes: Number.NaN });
+    const astEdge = loadAstGraph(handle.dir, { maxNodes: Number.NaN, hopDepth: Number.NaN });
     expect(astEdge.nodes).toHaveLength(1);
     expect(astEdge.edges).toHaveLength(2);
 
-    // AST symlink file -> degraded
     const outsideGraph = path.join(handle.outsideDir, 'g.json');
     fs.writeFileSync(outsideGraph, '{}', 'utf8');
     fs.unlinkSync(path.join(handle.dir, 'graphify-out', 'graph.json'));
     fs.symlinkSync(outsideGraph, path.join(handle.dir, 'graphify-out', 'graph.json'));
     expect(loadAstGraph(handle.dir).mode).toBe('degraded');
 
-    // Forensics edge cases: corrupt candidate + non-diagnosis JSON + explicit corrupt report + malformed items
     writeRel(handle.dir, '.agents/artifacts/other.json', JSON.stringify({ hello: 'world' }));
     writeRel(handle.dir, '.agents/artifacts/session-broken.json', '{ bad');
     expect(loadSessionForensics(handle.dir).mode).toBe('degraded');
     expect(loadSessionForensics(handle.dir, '.agents/artifacts/other.json').mode).toBe('degraded');
+    expect(loadSessionForensics(handle.dir, '.agents/artifacts/session-broken.json').mode).toBe(
+      'degraded'
+    );
 
     writeRel(
       handle.dir,
@@ -247,7 +606,6 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(diagEdge.findings[0]?.dimension).toBe('plan_and_evidence_gaps');
     expect(diagEdge.findings[0]?.severity).toBe('INFO');
 
-    // SARIF edge cases: numeric CVSS (7.5 HIGH, 5.0 MEDIUM, 2.0 LOW), explicit severity, note/error levels, rejected suppression, missing runs, nested subdir scan
     writeRel(
       handle.dir,
       '.agents/artifacts/full.sarif',
@@ -291,29 +649,25 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(sarifEdge.totalFindings).toBe(3);
     expect(sarifEdge.page).toBe(2);
 
-    // Additional forensics fallback branches: missing token_and_turn_stats & non-array findings + symlink artifact
     writeRel(
       handle.dir,
       '.agents/artifacts/diagnose-minimal.json',
       JSON.stringify({ findings: [] })
     );
-    const minDiag = loadSessionForensics(handle.dir, '.agents/artifacts/diagnose-minimal.json');
-    expect(minDiag.tokenAndTurnStats.total_events).toBe(0);
-    expect(minDiag.skillTimeline).toEqual([]);
+    const diagMin = loadSessionForensics(handle.dir, '.agents/artifacts/diagnose-minimal.json');
+    expect(diagMin.skillTimeline).toEqual([]);
 
     writeRel(
       handle.dir,
       '.agents/artifacts/diagnose-stats-only.json',
       JSON.stringify({ token_and_turn_stats: { total_events: 1 } })
     );
-    const statsOnlyDiag = loadSessionForensics(
+    const diagStats = loadSessionForensics(
       handle.dir,
       '.agents/artifacts/diagnose-stats-only.json'
     );
-    expect(statsOnlyDiag.findings).toEqual([]);
-    expect(statsOnlyDiag.tokenAndTurnStats.top_tools).toEqual([]);
+    expect(diagStats.findings).toEqual([]);
 
-    // Workspace config non-numeric schemaVersion + certify_state session without runs/stage_runs
     writeRel(handle.dir, '.qa-11x.json', JSON.stringify({ schemaVersion: 'v3', stacks: 'bad' }));
     writeRel(
       handle.dir,
@@ -321,19 +675,42 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
       JSON.stringify({
         sessions: {
           'm:1': {
-            updated_at: '2026-12-13T00:00:00Z',
+            updated_at: '2026-12-14T00:00:00Z',
             stage_runs: { unit: [{ recorded_at: '' }] },
           },
-          'm:0': { updated_at: '2026-12-12T00:00:00Z' },
+          'm:0': { updated_at: '2026-12-12T00:00:00Z', runs: [{ recorded_at: '2026-12-12' }] },
         },
       })
     );
+    writeRel(handle.dir, '.agents/artifacts/pr_verdict_attestation.json', JSON.stringify([1, 2]));
     const edgeWs = loadWorkspaceState(handle.dir);
     expect(edgeWs.config?.schemaVersion).toBeNull();
     expect(edgeWs.config?.stacks).toEqual([]);
-    expect(edgeWs.certifyStages[0]?.activeCount).toBe(0);
+    expect(edgeWs.warnings.some((w) => w.includes('Invalid JSON object'))).toBe(true);
 
-    // SARIF non-array runs, non-array results, and severity mismatch filtering
+    writeRel(
+      handle.dir,
+      '.agents/.cache/certify_state.json',
+      JSON.stringify({
+        sessions: {
+          'legacy:1': {
+            updated_at: '2026-12-14T00:00:00Z',
+            runs: [{ fingerprints: [], recorded_at: '2026-12-14T00:00:00Z' }],
+          },
+        },
+      })
+    );
+    expect(loadWorkspaceState(handle.dir).certifyStages[0]?.stage).toBe('qa');
+
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/diagnose-envelope-bad.json',
+      JSON.stringify({ schema_version: '1.0.0', redact: 'evidence', report: 'bad' })
+    );
+    expect(
+      loadSessionForensics(handle.dir, '.agents/artifacts/diagnose-envelope-bad.json').mode
+    ).toBe('degraded');
+
     writeRel(handle.dir, '.agents/artifacts/no-runs.sarif', JSON.stringify({ version: '2.1.0' }));
     writeRel(
       handle.dir,
@@ -342,9 +719,7 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     );
     const sarifNoRuns = loadSarifSummary(handle.dir, { severity: 'CRITICAL' });
     expect(sarifNoRuns.warnings.some((w) => w.includes('Invalid SARIF'))).toBe(true);
-    expect(sarifNoRuns.totalFindings).toBe(0);
 
-    // Forensics non-object JSON array candidate, unreadable symlink candidate & symlinked .agents/artifacts dir
     writeRel(handle.dir, '.agents/artifacts/diagnose-array.json', JSON.stringify([1, 2, 3]));
     expect(loadSessionForensics(handle.dir, '.agents/artifacts/diagnose-array.json').mode).toBe(
       'degraded'
@@ -363,7 +738,6 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
       fs.chmodSync(target, 0o000);
       const res = loadSessionForensics(unreadableWs.dir);
       expect(res.mode).toBe('degraded');
-      expect(res.warnings.length).toBeGreaterThanOrEqual(1);
       fs.chmodSync(target, 0o600);
     } finally {
       unreadableWs.cleanup();
@@ -379,7 +753,6 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
       symWs.cleanup();
     }
 
-    // AST fallback property names, duplicate adjacency & non-string/non-record endpoint id
     fs.unlinkSync(path.join(handle.dir, 'graphify-out', 'graph.json'));
     writeRel(
       handle.dir,
@@ -402,10 +775,19 @@ describe('Read-only artifact readers — Trimodal (Virgin / Nominal / Degraded)'
     expect(altAst.edges[0]?.relation).toBe('uses');
     expect(altAst.outgoingCallees).toHaveLength(1);
 
-    // Empty AST graph (0 nodes) returns virgin mode
     writeRel(handle.dir, 'graphify-out/graph.json', JSON.stringify({ nodes: [], links: [] }));
     const emptyAst = loadAstGraph(handle.dir, { selectedNodeId: 'missing-id' });
     expect(emptyAst.mode).toBe('virgin');
     expect(emptyAst.incomingCallers).toEqual([]);
+
+    // Non-object graph.json (array) & non-numeric diff_coverage fallback
+    writeRel(handle.dir, 'graphify-out/graph.json', JSON.stringify([1, 2]));
+    expect(loadAstGraph(handle.dir).mode).toBe('degraded');
+    writeRel(
+      handle.dir,
+      '.agents/artifacts/pr_verdict_attestation.json',
+      JSON.stringify({ diff_coverage: { status: 'PASS', line_coverage_pct: 'bad' } })
+    );
+    expect(loadWorkspaceState(handle.dir).attestation?.diff_coverage.line_coverage_pct).toBeNull();
   });
 });

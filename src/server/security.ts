@@ -3,6 +3,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { inspectValidJsonAst } from './jsonStrict.js';
 
 export const MAX_READ_FILE_BYTES = 10 * 1024 * 1024;
 export const REDACTED_SECRET = '[REDACTED_SECRET]';
@@ -229,11 +230,10 @@ export function resolveContainedFile(workspaceRoot: string, rawTarget: string): 
   return candidate;
 }
 
-function readExistingContainedFile(targetPath: string, maxBytes: number): FileReadResult {
-  const stat = fs.lstatSync(targetPath, { throwIfNoEntry: false });
-  if (!stat) {
-    return { ok: false, reason: 'missing', message: 'File not found.' };
-  }
+const OPEN_NOFOLLOW_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+
+function readDescriptorBounded(fd: number, maxBytes: number): FileReadResult {
+  const stat = fs.fstatSync(fd);
   if (!stat.isFile()) {
     return { ok: false, reason: 'security', message: 'Target path is not a regular file.' };
   }
@@ -244,16 +244,44 @@ function readExistingContainedFile(targetPath: string, maxBytes: number): FileRe
       message: `File exceeds read limit (${stat.size} > ${maxBytes} bytes).`,
     };
   }
-  const content = fs.readFileSync(targetPath, 'utf8');
+  const content = fs.readFileSync(fd, 'utf8');
   return { ok: true, content, bytes: stat.size };
 }
 
-function readContainedOrError(safePath: string, maxBytes: number): FileReadResult {
+function extractFsErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: unknown }).code);
+  }
+  return '';
+}
+
+function classifyOpenError(err: unknown): FileReadResult {
+  const code = extractFsErrorCode(err);
+  if (code === 'ENOENT') {
+    return { ok: false, reason: 'missing', message: 'File not found.' };
+  }
+  if (code === 'ELOOP' || code === 'EISDIR') {
+    return {
+      ok: false,
+      reason: 'security',
+      message: 'Symlink or non-file rejected by O_NOFOLLOW (SEC-PATH-01).',
+    };
+  }
+  const msg = err instanceof Error ? err.message : 'Unable to read file.';
+  return { ok: false, reason: 'read_error', message: redactSensitiveText(msg) };
+}
+
+export function readFileNoFollow(targetPath: string, maxBytes: number): FileReadResult {
+  let fd: number;
   try {
-    return readExistingContainedFile(safePath, maxBytes);
+    fd = fs.openSync(targetPath, OPEN_NOFOLLOW_FLAGS);
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Unable to read file.';
-    return { ok: false, reason: 'read_error', message: redactSensitiveText(msg) };
+    return classifyOpenError(err);
+  }
+  try {
+    return readDescriptorBounded(fd, maxBytes);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -264,7 +292,7 @@ export function readContainedTextFile(
 ): FileReadResult {
   try {
     const safePath = resolveContainedFile(workspaceRoot, rawTarget);
-    return readContainedOrError(safePath, maxBytes);
+    return readFileNoFollow(safePath, maxBytes);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Path containment failure.';
     return { ok: false, reason: 'security', message: msg };
@@ -276,6 +304,13 @@ export function parseJsonSafe(rawText: string): JsonParseResult {
     const parsed: unknown = JSON.parse(rawText, (key, value: unknown) =>
       FORBIDDEN_JSON_KEYS.has(key) ? undefined : value
     );
+    const dupCheck = inspectValidJsonAst(rawText);
+    if (!dupCheck.ok) {
+      return {
+        ok: false,
+        message: `Duplicate JSON key rejected: ${redactSensitiveText(dupCheck.duplicateKey)}`,
+      };
+    }
     return { ok: true, value: parsed };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Invalid JSON syntax.';

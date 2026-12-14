@@ -6,12 +6,16 @@ import {
   FORENSIC_DIMENSIONS,
   type ForensicSeverity,
   type SessionForensicsPayload,
+  type StudioLocale,
 } from '../../shared/contracts.js';
+import { getStudioMessages } from '../i18n/messages.js';
 
 const props = defineProps<{
   forensics: SessionForensicsPayload;
+  locale?: StudioLocale;
 }>();
 
+const msg = computed(() => getStudioMessages(props.locale ?? 'es'));
 const selectedDimension = ref<string>('all');
 const selectedSeverity = ref<string>('all');
 
@@ -48,9 +52,9 @@ function severityPrefix(sev: ForensicSeverity): string {
 </script>
 
 <template>
-  <section class="panel-stack" aria-label="Session Forensics">
+  <section class="panel-stack" :aria-label="msg.forensicsSectionAria">
     <div v-if="forensics.warnings.length > 0" class="alert-banner" role="alert">
-      <strong>▲ Advertencias forenses:</strong>
+      <strong>{{ msg.forensicsWarningsTitle }}</strong>
       <ul>
         <li v-for="(warn, idx) in forensics.warnings" :key="idx">{{ warn }}</li>
       </ul>
@@ -58,30 +62,31 @@ function severityPrefix(sev: ForensicSeverity): string {
 
     <div class="kpi-grid">
       <article class="card">
-        <div class="kpi-label">Eventos totales</div>
+        <div class="kpi-label">{{ msg.forensicsEvents }}</div>
         <div class="kpi-value">{{ forensics.tokenAndTurnStats.total_events }}</div>
       </article>
       <article class="card">
-        <div class="kpi-label">Llamadas de tools</div>
+        <div class="kpi-label">{{ msg.forensicsToolCalls }}</div>
         <div class="kpi-value">{{ forensics.tokenAndTurnStats.tool_calls }}</div>
       </article>
       <article class="card">
-        <div class="kpi-label">Tokens aprox.</div>
+        <div class="kpi-label">{{ msg.forensicsTokens }}</div>
         <div class="kpi-value">{{ forensics.tokenAndTurnStats.approx_tokens }}</div>
       </article>
       <article class="card">
-        <div class="kpi-label">Hallazgos forenses</div>
+        <div class="kpi-label">{{ msg.forensicsFindings }}</div>
         <div class="kpi-value">{{ forensics.totalFindings }}</div>
-        <div class="kpi-meta">{{ forensics.sourceFile ?? 'Sin reporte cargado' }}</div>
+        <div class="kpi-meta">
+          {{ forensics.sourceFile ?? msg.forensicsNoReport }}
+          <span v-if="forensics.schemaVersion"> · v{{ forensics.schemaVersion }}</span>
+          <span v-if="forensics.redactLevel"> ({{ forensics.redactLevel }})</span>
+        </div>
       </article>
     </div>
 
     <div v-if="forensics.mode === 'virgin'" class="empty-state">
-      <h2>Sin reporte de Session Forensics todavía</h2>
-      <p>
-        Genera un análisis forense de sesión y guárdalo en <code>.agents/artifacts/</code> para
-        visualizar la línea de tiempo de skills, top tools y brechas de evidencia.
-      </p>
+      <h2>{{ msg.forensicsVirginTitle }}</h2>
+      <p>{{ msg.forensicsVirginDesc }}</p>
       <code class="cmd-box">
         npx @sinfallas/mcp-qa-11x diagnose-session --json &gt;
         .agents/artifacts/diagnose-session.json
@@ -90,9 +95,11 @@ function severityPrefix(sev: ForensicSeverity): string {
 
     <template v-else>
       <article class="card">
-        <h2 class="card-title">Timeline de Skills ({{ forensics.skillTimeline.length }})</h2>
+        <h2 class="card-title">
+          {{ msg.forensicsTimelineTitle }} ({{ forensics.skillTimeline.length }})
+        </h2>
         <p v-if="forensics.skillTimeline.length === 0" class="kpi-meta">
-          Sin skills registradas en la traza.
+          {{ msg.forensicsNoSkills }}
         </p>
         <div v-else class="timeline-row">
           <div
@@ -107,9 +114,9 @@ function severityPrefix(sev: ForensicSeverity): string {
       </article>
 
       <article class="card">
-        <h2 class="card-title">Top Tools</h2>
+        <h2 class="card-title">{{ msg.forensicsTopToolsTitle }}</h2>
         <p v-if="forensics.tokenAndTurnStats.top_tools.length === 0" class="kpi-meta">
-          Sin llamadas de herramientas registradas.
+          {{ msg.forensicsNoTools }}
         </p>
         <div v-else>
           <div
@@ -129,29 +136,31 @@ function severityPrefix(sev: ForensicSeverity): string {
       <article class="card panel-stack">
         <div class="toolbar">
           <h2 class="card-title" style="margin: 0; margin-right: auto">
-            Hallazgos ({{ filteredFindings.length }}/{{ forensics.findings.length }})
+            {{ msg.forensicsFindingsTitle }} ({{ filteredFindings.length }}/{{
+              forensics.findings.length
+            }})
           </h2>
           <label class="field-label" for="forensics-dimension-filter">
-            Dimensión
+            {{ msg.forensicsDimension }}
             <select
               id="forensics-dimension-filter"
               v-model="selectedDimension"
               class="select-control"
             >
-              <option value="all">Todas</option>
+              <option value="all">{{ msg.allOption }}</option>
               <option v-for="dim in FORENSIC_DIMENSIONS" :key="dim" :value="dim">
                 {{ dim }} ({{ forensics.dimensionsSummary[dim] }})
               </option>
             </select>
           </label>
           <label class="field-label" for="forensics-severity-filter">
-            Severidad
+            {{ msg.forensicsSeverity }}
             <select
               id="forensics-severity-filter"
               v-model="selectedSeverity"
               class="select-control"
             >
-              <option value="all">Todas</option>
+              <option value="all">{{ msg.allOption }}</option>
               <option value="HIGH">HIGH</option>
               <option value="MEDIUM">MEDIUM</option>
               <option value="INFO">INFO</option>
@@ -159,17 +168,15 @@ function severityPrefix(sev: ForensicSeverity): string {
           </label>
         </div>
 
-        <p v-if="filteredFindings.length === 0" class="kpi-meta">
-          No existen hallazgos para los filtros seleccionados.
-        </p>
-        <div v-else class="table-scroll">
-          <table class="data-table" aria-label="Hallazgos de Session Forensics">
+        <p v-if="filteredFindings.length === 0" class="kpi-meta">{{ msg.forensicsNoMatches }}</p>
+        <div v-else class="table-scroll" tabindex="0">
+          <table class="data-table" :aria-label="msg.forensicsFindingsTitle">
             <thead>
               <tr>
-                <th scope="col">Severidad</th>
-                <th scope="col">Dimensión</th>
-                <th scope="col">Cita (path:line)</th>
-                <th scope="col">Detalle</th>
+                <th scope="col">{{ msg.forensicsSeverity }}</th>
+                <th scope="col">{{ msg.forensicsDimension }}</th>
+                <th scope="col">{{ msg.forensicsCitationCol }}</th>
+                <th scope="col">{{ msg.forensicsDetailCol }}</th>
               </tr>
             </thead>
             <tbody>

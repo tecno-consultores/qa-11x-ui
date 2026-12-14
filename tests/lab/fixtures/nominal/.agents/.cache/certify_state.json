@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "sessions": {
+    "main:a1b2c3d": {
+      "updated_at": "2026-12-14T09:58:00Z",
+      "stage_runs": {
+        "lint": [{ "recorded_at": "2026-12-14T09:55:00Z", "fingerprints": [] }],
+        "unit": [{ "recorded_at": "2026-12-14T09:57:00Z", "fingerprints": [] }]
+      },
+      "streaks": { "lint": 0, "unit": 0 },
+      "oscillations": { "lint": 0, "unit": 0 }
+    }
+  }
+}

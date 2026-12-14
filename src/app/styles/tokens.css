@@ -75,6 +75,9 @@
   --ast-edge-default: #64748b;
   --ast-edge-in: #fbbf24;
   --ast-edge-out: #46b074;
+  --ast-edge-cycle: #f472b6;
+  --ast-edge-violation: #f87171;
+  --ast-node-cycle-border: #f472b6;
 }
 
 [data-theme='light'] {
@@ -120,6 +123,9 @@
   --ast-edge-default: #64748b;
   --ast-edge-in: #b45309;
   --ast-edge-out: #15803d;
+  --ast-edge-cycle: #be185d;
+  --ast-edge-violation: #b91c1c;
+  --ast-node-cycle-border: #be185d;
 }
 
 *,

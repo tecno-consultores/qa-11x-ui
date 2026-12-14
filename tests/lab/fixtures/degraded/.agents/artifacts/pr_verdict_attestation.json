@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-14T10:00:00Z",
+  "git_head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+  "git_tree_sha": "f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3b2a1f6e5",
+  "worktree_clean": false,
+  "manifest_sha256": null,
+  "verdict": "BLOQUEADO",
+  "risk_level": "ALTO",
+  "changed_files": ["src/server/security.ts"],
+  "ast_dependents": [],
+  "qa_evidence_stages": ["lint"],
+  "release_gate": { "decision": "NO_GO", "scope": "smoke" },
+  "diff_coverage": { "status": "FAIL", "line_coverage_pct": 80.0, "branch_coverage_pct": null },
+  "breaker_health": { "blocked": true, "max_streak": 3, "total_oscillations": 1 },
+  "blocking_reasons": ["TAMPERED_FIXTURE_CHECK"],
+  "attestation_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

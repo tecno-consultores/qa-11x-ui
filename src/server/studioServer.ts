@@ -17,6 +17,7 @@ import {
   STUDIO_TITLE,
   type StudioOpenPayload,
   type StudioTab,
+  type WorkspaceListPayload,
 } from '../shared/contracts.js';
 import { loadAstGraph } from './readers/astGraphReader.js';
 import { loadSessionForensics } from './readers/forensicsReader.js';
@@ -25,7 +26,7 @@ import { loadWorkspaceState } from './readers/workspaceReader.js';
 import { redactSensitiveText, resolveAllowedRoots, resolveWorkspaceRoot } from './security.js';
 
 export const STUDIO_SERVER_NAME = 'qa-11x-ui';
-export const STUDIO_SERVER_VERSION = '0.1.0';
+export const STUDIO_SERVER_VERSION = '0.3.0';
 
 const APP_ONLY_META = {
   ui: {
@@ -45,9 +46,14 @@ const OPEN_STUDIO_META = {
   },
 };
 
-const RESOURCE_META = {
+export const RESOURCE_META = {
   ui: {
     prefersBorder: false,
+    csp: {
+      connectDomains: [] as string[],
+      resourceDomains: [] as string[],
+      frameDomains: [] as string[],
+    },
   },
 };
 
@@ -114,6 +120,18 @@ function buildOpenStudioPayload(workspaceRoot: string, initialTab: StudioTab): S
     hasAstGraph: ast.totalNodes > 0,
     hasForensics: forensics.sourceFile !== null,
     sarifFilesCount: sarif.filesScanned.length,
+  };
+}
+
+function buildWorkspaceListPayload(allowedRoots: readonly string[]): WorkspaceListPayload {
+  const workspaces = allowedRoots.map((root, idx) => ({
+    name: redactSensitiveText(path.basename(root) || 'workspace'),
+    path: redactSensitiveText(root),
+    isDefault: idx === 0,
+  }));
+  return {
+    defaultWorkspacePath: workspaces[0]?.path ?? '',
+    workspaces,
   };
 }
 
@@ -186,6 +204,23 @@ function registerOpenStudioTool(server: McpServer, allowedRoots: readonly string
   );
 }
 
+function registerAppListWorkspacesTool(server: McpServer, allowedRoots: readonly string[]): void {
+  registerAppTool(
+    server,
+    'app_list_workspaces',
+    {
+      title: 'List Allowed Workspaces (App Only)',
+      description: 'Read-only list of configured QA11X_WORKSPACE_ROOTS directories.',
+      inputSchema: {},
+      _meta: APP_ONLY_META,
+    },
+    () => {
+      const data = buildWorkspaceListPayload(allowedRoots);
+      return toJsonToolResult(`Configured read-only workspaces: ${data.workspaces.length}.`, data);
+    }
+  );
+}
+
 function registerAppWorkspaceTool(server: McpServer, allowedRoots: readonly string[]): void {
   registerAppTool(
     server,
@@ -193,7 +228,7 @@ function registerAppWorkspaceTool(server: McpServer, allowedRoots: readonly stri
     {
       title: 'Load Workspace State (App Only)',
       description:
-        'Read-only loader for QA-11X config, flight recorder, certify state, and verdict.',
+        'Read-only loader for QA-11X config, flight recorder, certify state, verdict, and CI gate.',
       inputSchema: {
         workspace_path: z.string().optional(),
       },
@@ -217,12 +252,15 @@ function registerAppAstTool(server: McpServer, allowedRoots: readonly string[]):
     {
       title: 'Load AST Graph (App Only)',
       description:
-        'Read-only loader for graphify-out/graph.json with search and caller/callee blast radius.',
+        'Read-only loader for graphify-out/graph.json with paginated clusters, N-hop impact, cycles, and boundaries.',
       inputSchema: {
         workspace_path: z.string().optional(),
         query: z.string().optional(),
         selected_node_id: z.string().optional(),
         max_nodes: z.number().int().min(1).max(250).optional(),
+        page: z.number().int().min(1).optional(),
+        page_size: z.number().int().min(1).max(250).optional(),
+        hop_depth: z.number().int().min(1).max(4).optional(),
       },
       _meta: APP_ONLY_META,
     },
@@ -232,9 +270,12 @@ function registerAppAstTool(server: McpServer, allowedRoots: readonly string[]):
           query: args.query,
           selectedNodeId: args.selected_node_id,
           maxNodes: args.max_nodes,
+          page: args.page,
+          pageSize: args.page_size,
+          hopDepth: args.hop_depth,
         });
         return {
-          text: `AST graph '${data.workspaceName}': ${data.nodes.length}/${data.totalNodes} nodes.`,
+          text: `AST graph '${data.workspaceName}': ${data.nodes.length}/${data.totalNodes} nodes (page ${data.page}/${data.totalPages}).`,
           data,
         };
       })
@@ -313,6 +354,7 @@ export function createStudioServer(options: StudioServerOptions = {}): McpServer
   });
   registerStudioResource(server, htmlPath);
   registerOpenStudioTool(server, allowedRoots);
+  registerAppListWorkspacesTool(server, allowedRoots);
   registerAppWorkspaceTool(server, allowedRoots);
   registerAppAstTool(server, allowedRoots);
   registerAppForensicsTool(server, allowedRoots);

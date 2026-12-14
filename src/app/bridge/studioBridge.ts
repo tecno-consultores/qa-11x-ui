@@ -15,15 +15,19 @@ import type {
   SarifSeverity,
   SarifSummaryPayload,
   SessionForensicsPayload,
+  StudioLocale,
   StudioOpenPayload,
   StudioTab,
+  WorkspaceListPayload,
   WorkspaceStatePayload,
 } from '../../shared/contracts.js';
+import { normalizeStudioLocale } from '../i18n/messages.js';
 import {
   createDefaultStandaloneSnapshot,
   type StandaloneStudioSnapshot,
 } from './standaloneSnapshot.js';
 
+export type { StandaloneStudioSnapshot };
 export type StudioTheme = 'dark' | 'light';
 
 export interface AstLoadParams {
@@ -31,6 +35,9 @@ export interface AstLoadParams {
   readonly query?: string;
   readonly selectedNodeId?: string;
   readonly maxNodes?: number;
+  readonly page?: number;
+  readonly pageSize?: number;
+  readonly hopDepth?: number;
 }
 
 export interface SarifLoadParams {
@@ -43,12 +50,14 @@ export interface SarifLoadParams {
 
 export interface StudioClientCallbacks {
   readonly onHostTheme: (theme: StudioTheme) => void;
+  readonly onHostLocale?: (locale: StudioLocale) => void;
   readonly onOpenContext: (payload: Partial<StudioOpenPayload>) => void;
 }
 
 export interface StudioClient {
   readonly runtimeMode: 'mcp' | 'standalone';
   readonly canSendFocusToChat: () => boolean;
+  readonly listWorkspaces: () => Promise<WorkspaceListPayload>;
   readonly loadWorkspaceState: (workspacePath?: string) => Promise<WorkspaceStatePayload>;
   readonly loadAstGraph: (params?: AstLoadParams) => Promise<AstGraphPayload>;
   readonly loadSessionForensics: (
@@ -60,6 +69,13 @@ export interface StudioClient {
 }
 
 const VALID_TABS = new Set<string>(['gates', 'ast', 'forensics', 'sarif']);
+const CLIENT_SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(Bearer|Basic)\s+[a-z0-9._~+/=-]{8,512}/gi, '$1 [REDACTED_SECRET]'],
+  [
+    /\b(?:(?:ghp|gho|ghu|ghs|ghr|npm)_[A-Za-z0-9]{10,255}|sk-[A-Za-z0-9_-]{10,255})\b/g,
+    '[REDACTED_SECRET]',
+  ],
+];
 
 function isPlainObj(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -69,6 +85,29 @@ function isValidTab(raw: unknown): raw is StudioTab {
   return typeof raw === 'string' && VALID_TABS.has(raw);
 }
 
+function redactClientDiagnostic(raw: string): string {
+  let clean = raw.trim();
+  for (const [pattern, replacement] of CLIENT_SECRET_PATTERNS) {
+    clean = clean.replace(pattern, replacement);
+  }
+  return clean;
+}
+
+function readTextBlock(item: unknown): string {
+  if (!isPlainObj(item) || typeof item.text !== 'string') {
+    return '';
+  }
+  return item.text.trim();
+}
+
+function extractTextFromContent(rawContent: unknown): string {
+  if (!Array.isArray(rawContent)) {
+    return '';
+  }
+  const chunks = rawContent.map(readTextBlock).filter((chunk) => chunk.length > 0);
+  return redactClientDiagnostic(chunks.join(' | '));
+}
+
 function applyHostTheme(theme: unknown, onHostTheme: (t: StudioTheme) => void): void {
   if (theme === 'dark' || theme === 'light') {
     applyDocumentTheme(theme);
@@ -76,21 +115,41 @@ function applyHostTheme(theme: unknown, onHostTheme: (t: StudioTheme) => void): 
   }
 }
 
+function applyHostLocale(locale: unknown, onHostLocale?: (loc: StudioLocale) => void): void {
+  const normalized = normalizeStudioLocale(locale);
+  if (normalized && onHostLocale) {
+    onHostLocale(normalized);
+  }
+}
+
 function applyHostVisualContext(
   ctx: McpUiHostContext | undefined,
-  onHostTheme: (theme: StudioTheme) => void
+  callbacks: StudioClientCallbacks
 ): void {
   if (!ctx) {
     return;
   }
-  applyHostTheme(ctx.theme, onHostTheme);
+  applyHostTheme(ctx.theme, callbacks.onHostTheme);
+  applyHostLocale((ctx as { locale?: unknown }).locale, callbacks.onHostLocale);
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
 }
 
+function throwIfMcpToolError(rawResult: Record<string, unknown>): void {
+  if (rawResult.isError !== true) {
+    return;
+  }
+  const detail = extractTextFromContent(rawResult.content);
+  throw new Error(detail || 'MCP server tool returned isError=true.');
+}
+
 function extractStructuredPayload<T>(rawResult: unknown): T {
-  if (isPlainObj(rawResult) && isPlainObj(rawResult.structuredContent)) {
+  if (!isPlainObj(rawResult)) {
+    throw new Error('MCP tool response did not include structuredContent.');
+  }
+  throwIfMcpToolError(rawResult);
+  if (isPlainObj(rawResult.structuredContent)) {
     return rawResult.structuredContent as unknown as T;
   }
   throw new Error('MCP tool response did not include structuredContent.');
@@ -115,19 +174,61 @@ function matchesAstNodeQuery(node: AstGraphNode, query: string): boolean {
   return `${node.label} ${node.sourceFile} ${node.id} ${node.kind}`.toLowerCase().includes(query);
 }
 
-function collectRelatedNodes(
+function extractMatchingEdgeNeighbor(
+  edge: AstGraphEdge,
+  anchorId: string,
+  direction: 'in' | 'out'
+): string | null {
+  const anchor = direction === 'in' ? edge.target : edge.source;
+  if (anchor !== anchorId) {
+    return null;
+  }
+  return direction === 'in' ? edge.source : edge.target;
+}
+
+function collectRelatedIdsOneHop(
+  edges: readonly AstGraphEdge[],
+  frontier: readonly string[],
+  direction: 'in' | 'out',
+  visited: Set<string>
+): string[] {
+  const next: string[] = [];
+  for (const id of frontier) {
+    for (const edge of edges) {
+      const candidate = extractMatchingEdgeNeighbor(edge, id, direction);
+      if (candidate && !visited.has(candidate)) {
+        visited.add(candidate);
+        next.push(candidate);
+      }
+    }
+  }
+  return next;
+}
+
+function collectStandaloneNHopIds(
   edges: readonly AstGraphEdge[],
   selectedId: string | null,
-  nodeById: ReadonlyMap<string, AstGraphNode>,
-  direction: 'in' | 'out'
-): AstGraphNode[] {
+  direction: 'in' | 'out',
+  hopDepth: number
+): string[] {
   if (!selectedId) {
     return [];
   }
-  const matchedIds = edges
-    .filter((e) => (direction === 'in' ? e.target === selectedId : e.source === selectedId))
-    .map((e) => (direction === 'in' ? e.source : e.target));
-  return matchedIds
+  const visited = new Set<string>([selectedId]);
+  const found: string[] = [];
+  let frontier: string[] = [selectedId];
+  for (let hop = 0; hop < hopDepth && frontier.length > 0; hop += 1) {
+    frontier = collectRelatedIdsOneHop(edges, frontier, direction, visited);
+    found.push(...frontier);
+  }
+  return found;
+}
+
+function resolveNodeIds(
+  ids: readonly string[],
+  nodeById: ReadonlyMap<string, AstGraphNode>
+): AstGraphNode[] {
+  return ids
     .map((id) => nodeById.get(id))
     .filter((node): node is AstGraphNode => node !== undefined);
 }
@@ -143,25 +244,85 @@ function resolveSelectedNodeId(
   return nodes[0]?.id ?? null;
 }
 
+function clampStandaloneHop(raw?: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return 1;
+  }
+  return Math.max(1, Math.min(4, Math.trunc(raw)));
+}
+
+interface ResolvedStandaloneAstQuery {
+  readonly query: string;
+  readonly hopDepth: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+function resolveStandalonePageSize(opts: AstLoadParams, fallbackSize: number): number {
+  const rawSize = opts.pageSize ?? opts.maxNodes ?? fallbackSize;
+  return Math.max(1, Math.min(250, rawSize));
+}
+
+function resolveStandaloneAstQuery(
+  base: AstGraphPayload,
+  params?: AstLoadParams
+): ResolvedStandaloneAstQuery {
+  const opts = params ?? {};
+  return {
+    query: (opts.query ?? '').trim(),
+    hopDepth: clampStandaloneHop(opts.hopDepth ?? base.hopDepth),
+    page: opts.page ?? 1,
+    pageSize: resolveStandalonePageSize(opts, base.pageSize),
+  };
+}
+
+function resolveStandaloneTotalPages(
+  base: AstGraphPayload,
+  pagedTotalPages: number,
+  query: string
+): number {
+  return query ? pagedTotalPages : Math.max(pagedTotalPages, base.totalPages);
+}
+
+function isStandaloneAstTruncated(
+  base: AstGraphPayload,
+  filteredCount: number,
+  sliceCount: number,
+  query: string
+): boolean {
+  return filteredCount > sliceCount || (!query && base.truncated);
+}
+
 function filterStandaloneAst(
   snapshot: StandaloneStudioSnapshot,
   params?: AstLoadParams
 ): AstGraphPayload {
   const base = snapshot.ast;
-  const trimmedQuery = (params?.query ?? '').trim();
-  const nodes = base.nodes.filter((n) => matchesAstNodeQuery(n, trimmedQuery.toLowerCase()));
-  const visibleIds = new Set(nodes.map((n) => n.id));
+  const resolved = resolveStandaloneAstQuery(base, params);
+  const filtered = base.nodes.filter((n) => matchesAstNodeQuery(n, resolved.query.toLowerCase()));
+  const paged = slicePaginated(filtered, resolved.page, resolved.pageSize);
+  const visibleIds = new Set(paged.slice.map((n) => n.id));
   const edges = base.edges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target));
-  const selectedId = resolveSelectedNodeId(params?.selectedNodeId, visibleIds, nodes);
+  const selectedId = resolveSelectedNodeId(params?.selectedNodeId, visibleIds, paged.slice);
   const nodeById = new Map(base.nodes.map((n) => [n.id, n]));
+  const inIds = collectStandaloneNHopIds(base.edges, selectedId, 'in', resolved.hopDepth);
+  const outIds = collectStandaloneNHopIds(base.edges, selectedId, 'out', resolved.hopDepth);
   return {
     ...base,
-    query: trimmedQuery,
-    nodes,
+    query: resolved.query,
+    page: paged.page,
+    pageSize: paged.pageSize,
+    totalPages: resolveStandaloneTotalPages(base, paged.totalPages, resolved.query),
+    maxNodes: paged.pageSize,
+    truncated: isStandaloneAstTruncated(base, filtered.length, paged.slice.length, resolved.query),
+    hopDepth: resolved.hopDepth,
+    nodes: paged.slice,
     edges,
     selectedNodeId: selectedId,
-    incomingCallers: collectRelatedNodes(base.edges, selectedId, nodeById, 'in'),
-    outgoingCallees: collectRelatedNodes(base.edges, selectedId, nodeById, 'out'),
+    incomingCallers: resolveNodeIds(inIds, nodeById),
+    outgoingCallees: resolveNodeIds(outIds, nodeById),
+    incomingImpactIds: inIds,
+    outgoingImpactIds: outIds,
   };
 }
 
@@ -226,6 +387,13 @@ export function createStandaloneStudioClient(
   return {
     runtimeMode: 'standalone',
     canSendFocusToChat: () => true,
+    listWorkspaces: () => {
+      const ws = resolveSnapshot().workspace;
+      return Promise.resolve({
+        defaultWorkspacePath: ws.workspacePath,
+        workspaces: [{ name: ws.workspaceName, path: ws.workspacePath, isDefault: true }],
+      });
+    },
     loadWorkspaceState: () => Promise.resolve(resolveSnapshot().workspace),
     loadAstGraph: (params) => Promise.resolve(filterStandaloneAst(resolveSnapshot(), params)),
     loadSessionForensics: () => Promise.resolve(resolveSnapshot().forensics),
@@ -247,21 +415,27 @@ function buildMcpClientAdapter(app: App): StudioClient {
   return {
     runtimeMode: 'mcp',
     canSendFocusToChat: () => hasContextCap() || hasMessageCap(),
+    listWorkspaces: () => callTool<WorkspaceListPayload>('app_list_workspaces', {}),
     loadWorkspaceState: (workspacePath) =>
       callTool<WorkspaceStatePayload>(
         'app_load_workspace_state',
         pickDefinedEntries([['workspace_path', workspacePath]])
       ),
-    loadAstGraph: (params) =>
-      callTool<AstGraphPayload>(
+    loadAstGraph: (params) => {
+      const opts = params ?? {};
+      return callTool<AstGraphPayload>(
         'app_load_ast_graph',
         pickDefinedEntries([
-          ['workspace_path', params?.workspacePath],
-          ['query', params?.query],
-          ['selected_node_id', params?.selectedNodeId],
-          ['max_nodes', params?.maxNodes],
+          ['workspace_path', opts.workspacePath],
+          ['query', opts.query],
+          ['selected_node_id', opts.selectedNodeId],
+          ['max_nodes', opts.maxNodes],
+          ['page', opts.page],
+          ['page_size', opts.pageSize],
+          ['hop_depth', opts.hopDepth],
         ])
-      ),
+      );
+    },
     loadSessionForensics: (workspacePath, reportPath) =>
       callTool<SessionForensicsPayload>(
         'app_load_session_forensics',
@@ -322,7 +496,7 @@ export async function connectStudioClient(callbacks: StudioClientCallbacks): Pro
   if (!shouldAttemptMcpHostConnect()) {
     return createStandaloneStudioClient();
   }
-  const app = new App({ name: 'QA-11X Studio', version: '0.1.0' }, {});
+  const app = new App({ name: 'QA-11X Studio', version: '0.3.0' }, {});
 
   // SEP-1865: register handlers BEFORE await app.connect() so no host notification is missed
   app.ontoolinput = (params) => {
@@ -334,12 +508,12 @@ export async function connectStudioClient(callbacks: StudioClientCallbacks): Pro
     }
   };
   app.onhostcontextchanged = (ctx) => {
-    applyHostVisualContext(ctx, callbacks.onHostTheme);
+    applyHostVisualContext(ctx, callbacks);
   };
 
   try {
     await app.connect();
-    applyHostVisualContext(app.getHostContext(), callbacks.onHostTheme);
+    applyHostVisualContext(app.getHostContext(), callbacks);
     return buildMcpClientAdapter(app);
   } catch {
     return createStandaloneStudioClient();

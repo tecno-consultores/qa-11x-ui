@@ -1,0 +1,9 @@
+{
+  "rules_sets": [
+    {
+      "kind": "layers",
+      "root": "src",
+      "layers": ["api", "domain"]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0.0",
+  "redact": "evidence",
+  "report": {
+    "transcript_path": "nominal-session.jsonl",
+    "skill_timeline": [
+      { "skill": "qa-11x-architect", "citation": "nominal-session.jsonl:2" },
+      { "skill": "qa-11x-spec-driven", "citation": "nominal-session.jsonl:8" }
+    ],
+    "token_and_turn_stats": {
+      "total_events": 20,
+      "tool_calls": 8,
+      "approx_tokens": 3200,
+      "top_tools": [
+        { "tool": "read_file", "count": 5 },
+        { "tool": "run_ephemeral_qa", "count": 3 }
+      ]
+    },
+    "dimensions_summary": {
+      "skill_timeline": 2,
+      "rule_zero_violations": 0,
+      "repeated_work": 0,
+      "token_and_turn_stats": 1,
+      "plan_and_evidence_gaps": 0
+    },
+    "findings": [
+      {
+        "dimension": "skill_timeline",
+        "severity": "INFO",
+        "citation": "nominal-session.jsonl:2",
+        "lineNumber": 2,
+        "message": "R3 envelope unwrapped cleanly from .agents/.cache/forensics/case.json."
+      }
+    ]
+  }
+}

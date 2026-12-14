@@ -4,11 +4,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { canonicalizeJsonExcludingKeys, inspectValidJsonAst } from '../../src/server/jsonStrict.js';
+import { BoundedFileCache, statSignatureForFile } from '../../src/server/readers/readerCache.js';
 import {
   PathContainmentError,
   isPathContained,
   parseJsonSafe,
   readContainedTextFile,
+  readFileNoFollow,
   redactSensitiveText,
   resolveAllowedRoots,
   resolveContainedFile,
@@ -23,8 +26,8 @@ afterEach(() => {
   handle = null;
 });
 
-describe('security.ts — SEC-PATH-01 containment and SEC-06 redaction', () => {
-  it('redacts secrets, credentials, PII, ANSI escapes, and invisible bidi smuggling', () => {
+describe('security.ts & jsonStrict.ts — REQ-001 SEC-PATH-01 O_NOFOLLOW, duplicate-key rejection & SEC-06', () => {
+  it('REQ-001: redacts secrets, credentials, PII, ANSI escapes, and invisible bidi smuggling', () => {
     const raw = [
       '\u001b[31mERROR\u001b[0m',
       '\u202eBearer secret_token_value_123456',
@@ -55,73 +58,87 @@ describe('security.ts — SEC-PATH-01 containment and SEC-06 redaction', () => {
     expect(clean).toContain('[REDACTED_SSN]');
   });
 
-  it('enforces QA11X_WORKSPACE_ROOTS and blocks traversal, symlinks, and null bytes', () => {
-    handle = createTempWorkspaces();
+  it('REQ-001: enforces QA11X_WORKSPACE_ROOTS, O_NOFOLLOW ELOOP descriptor reads, and size bounds', () => {
+    const current = createTempWorkspaces();
+    handle = current;
     const roots = resolveAllowedRoots(
-      handle.dir,
-      ` ${path.delimiter}${handle.dir}${path.delimiter}${handle.dir}${path.delimiter}/nonexistent-dir`
+      current.dir,
+      ` ${path.delimiter}${current.dir}${path.delimiter}${current.dir}${path.delimiter}/nonexistent-dir`
     );
     expect(roots).toHaveLength(1);
     expect(resolveWorkspaceRoot(undefined, roots)).toBe(roots[0]);
-    const subDirRel = path.join(handle.dir, 'child-ws');
+    const subDirRel = path.join(current.dir, 'child-ws');
     fs.mkdirSync(subDirRel);
     expect(resolveWorkspaceRoot('child-ws', roots)).toBe(fs.realpathSync(subDirRel));
     expect(resolveWorkspaceRoot(subDirRel, roots)).toBe(fs.realpathSync(subDirRel));
     const firstRoot = roots[0] ?? '';
     expect(isPathContained(firstRoot, path.join(firstRoot, 'sub'))).toBe(true);
     expect(resolveAllowedRoots(undefined, '')).toHaveLength(1);
-    const wsDir = handle.dir;
+    const wsDir = current.dir;
     expect(resolveContainedFile(wsDir, '.')).toBe(fs.realpathSync(wsDir));
     expect(resolveContainedFile(wsDir, path.join(wsDir, 'a.txt'))).toContain('a.txt');
     expect(() => resolveContainedFile(wsDir, '')).toThrow(PathContainmentError);
 
     expect(() => resolveAllowedRoots('/nonexistent/qa11x/path', '')).toThrow(PathContainmentError);
     expect(() => resolveWorkspaceRoot(undefined, [])).toThrow(PathContainmentError);
-    expect(() => resolveWorkspaceRoot(handle!.outsideDir, roots)).toThrow(PathContainmentError);
+    expect(() => resolveWorkspaceRoot(current.outsideDir, roots)).toThrow(PathContainmentError);
     expect(() => resolveWorkspaceRoot('../outside', roots)).toThrow(PathContainmentError);
     expect(() => resolveWorkspaceRoot('bad\0path', roots)).toThrow(PathContainmentError);
     expect(() => resolveWorkspaceRoot('missing-subdir', roots)).toThrow(PathContainmentError);
 
-    const outsideFile = path.join(handle.outsideDir, 'escape.txt');
+    const outsideFile = path.join(current.outsideDir, 'escape.txt');
     fs.writeFileSync(outsideFile, 'secret', 'utf8');
-    const symPath = path.join(handle.dir, 'link.txt');
+    const symPath = path.join(current.dir, 'link.txt');
     fs.symlinkSync(outsideFile, symPath);
 
-    expect(() => resolveContainedFile(handle!.dir, '../outside/escape.txt')).toThrow(
+    expect(() => resolveContainedFile(current.dir, '../outside/escape.txt')).toThrow(
       PathContainmentError
     );
-    expect(() => resolveContainedFile(handle!.dir, 'link.txt')).toThrow(PathContainmentError);
+    expect(() => resolveContainedFile(current.dir, 'link.txt')).toThrow(PathContainmentError);
 
-    const symRead = readContainedTextFile(handle.dir, 'link.txt');
+    // Direct O_NOFOLLOW descriptor read against a symlink rejects with ELOOP -> security
+    const directNoFollow = readFileNoFollow(symPath, 1024);
+    expect(directNoFollow.ok).toBe(false);
+    if (!directNoFollow.ok) {
+      expect(directNoFollow.reason).toBe('security');
+      expect(directNoFollow.message).toContain('O_NOFOLLOW');
+    }
+
+    const symRead = readContainedTextFile(current.dir, 'link.txt');
     expect(symRead.ok).toBe(false);
     if (!symRead.ok) {
       expect(symRead.reason).toBe('security');
     }
 
-    const subDir = path.join(handle.dir, 'folder');
+    const subDir = path.join(current.dir, 'folder');
     fs.mkdirSync(subDir);
-    const dirRead = readContainedTextFile(handle.dir, 'folder');
+    const dirRead = readContainedTextFile(current.dir, 'folder');
     expect(dirRead.ok).toBe(false);
     if (!dirRead.ok) {
       expect(dirRead.reason).toBe('security');
     }
 
-    const bigFile = path.join(handle.dir, 'big.txt');
+    const bigFile = path.join(current.dir, 'big.txt');
     fs.writeFileSync(bigFile, 'x'.repeat(200), 'utf8');
-    const bigRead = readContainedTextFile(handle.dir, 'big.txt', 100);
+    const bigRead = readContainedTextFile(current.dir, 'big.txt', 100);
     expect(bigRead.ok).toBe(false);
     if (!bigRead.ok) {
       expect(bigRead.reason).toBe('too_large');
     }
 
-    const missingRead = readContainedTextFile(handle.dir, 'does-not-exist.json');
+    const missingRead = readContainedTextFile(current.dir, 'does-not-exist.json');
     expect(missingRead.ok).toBe(false);
     if (!missingRead.ok) {
       expect(missingRead.reason).toBe('missing');
     }
+
+    // statSignatureForFile covers missing, symlink, and regular file
+    expect(statSignatureForFile(path.join(current.dir, 'missing.txt'))).toBe('missing');
+    expect(statSignatureForFile(symPath)).toBe('symlink');
+    expect(statSignatureForFile(bigFile)).toContain(':200');
   });
 
-  it('strips prototype-pollution keys and reports invalid JSON safely', () => {
+  it('REQ-001: strips prototype-pollution keys, rejects duplicate JSON keys, and canonicalizes preserving float tokens', () => {
     const safe = parseJsonSafe('{"ok":true,"__proto__":{"polluted":1},"constructor":{"x":2}}');
     expect(safe.ok).toBe(true);
     if (safe.ok) {
@@ -133,5 +150,43 @@ describe('security.ts — SEC-PATH-01 containment and SEC-06 redaction', () => {
 
     const broken = parseJsonSafe('{ invalid');
     expect(broken.ok).toBe(false);
+
+    const dupRoot = parseJsonSafe('{"tier":"enterprise","tier":"starter"}');
+    expect(dupRoot.ok).toBe(false);
+    if (!dupRoot.ok) {
+      expect(dupRoot.message).toContain('Duplicate JSON key');
+    }
+
+    const dupNested = parseJsonSafe('{"items":[{"a":1,"\\u0061":2}]}');
+    expect(dupNested.ok).toBe(false);
+
+    const dupEmpty = parseJsonSafe(
+      '{"emptyObj":{},"emptyArr":[],"escaped":"a\\"b\\\\c","num":96.0,"nil":null}'
+    );
+    expect(dupEmpty.ok).toBe(true);
+
+    // Canonicalizer preserves exact raw numeric tokens (96.0) and sorts keys by Unicode code point
+    const canon = canonicalizeJsonExcludingKeys(
+      '{"z":96.0,"a":[1,{"d":true,"c":false}],"attestation_sha256":"ignored","b":"ok"}',
+      ['attestation_sha256']
+    );
+    expect(canon).toBe('{"a":[1,{"c":false,"d":true}],"b":"ok","z":96.0}');
+    expect(canonicalizeJsonExcludingKeys('[1,2,3]', [])).toBeNull();
+    expect(canonicalizeJsonExcludingKeys('{"a":1,"a":2}', [])).toBeNull();
+    expect(inspectValidJsonAst('{"k":1}').ok).toBe(true);
+  });
+
+  it('REQ-003: BoundedFileCache handles hits, signature invalidation, eviction at 64 entries, and clear', () => {
+    const cache = new BoundedFileCache<number>();
+    for (let i = 0; i < 66; i += 1) {
+      cache.set(`key-${i}`, `sig-${i}`, i);
+    }
+    expect(cache.get('key-0', 'sig-0')).toBeUndefined();
+    expect(cache.get('key-65', 'sig-65')).toBe(65);
+    expect(cache.get('key-65', 'changed-sig')).toBeUndefined();
+    cache.set('key-65', 'changed-sig', 99);
+    expect(cache.get('key-65', 'changed-sig')).toBe(99);
+    cache.clear();
+    expect(cache.get('key-65', 'changed-sig')).toBeUndefined();
   });
 });

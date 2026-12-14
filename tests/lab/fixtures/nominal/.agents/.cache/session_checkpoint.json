@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "status": "CERTIFIED_CLEAN",
+  "updated_at": "2026-12-14T09:58:00Z",
+  "git_available": true,
+  "branch": "main",
+  "base_sha": "a1b2c3d",
+  "task_id": "LAB-NOMINAL-01",
+  "active_step": "CERTIFY",
+  "intent_140chars": "Verify nominal QA-11X Studio read-only fixtures offline.",
+  "completed_steps": ["SPEC", "IMPLEMENT", "VERIFY"],
+  "planned_steps": [],
+  "allowed_globs": ["src/**"],
+  "forbidden_globs": [],
+  "spec_path": "docs/specs/features/v020-forensics-csp-and-publish.spec.md",
+  "last_script_run": {
+    "cmd": "make qa-all",
+    "exit_code": 0,
+    "timestamp": "2026-12-14T09:57:00Z",
+    "summary_1line": "[PASS] All offline Rule Zero checks green"
+  }
+}

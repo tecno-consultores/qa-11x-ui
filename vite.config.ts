@@ -16,6 +16,7 @@ export default defineConfig({
     outDir: path.resolve(__dirname, 'dist/app'),
     emptyOutDir: true,
     target: 'es2022',
+    modulePreload: false,
     assetsInlineLimit: 100_000_000,
     cssCodeSplit: false,
     rollupOptions: {

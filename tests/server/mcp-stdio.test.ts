@@ -9,7 +9,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { STUDIO_MIME_TYPE, STUDIO_RESOURCE_URI } from '../../src/shared/contracts.js';
-import { createStudioServer } from '../../src/server/studioServer.js';
+import { createStudioServer, RESOURCE_META } from '../../src/server/studioServer.js';
 import {
   createTempWorkspaces,
   populateNominalWorkspace,
@@ -23,10 +23,13 @@ afterEach(() => {
   handle = null;
 });
 
-describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/index.js)', () => {
-  it('verifies tool metadata, APP_ONLY visibility, resource MIME, and containment over InMemoryTransport', async () => {
+describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real Stdio dist/server/index.js)', () => {
+  it('REQ-002: verifies strictly 1 model tool, 5 APP_ONLY tools incl. app_list_workspaces, explicit empty _meta.ui.csp & containment', async () => {
     handle = createTempWorkspaces();
     populateNominalWorkspace(handle.dir);
+    const secondRoot = path.join(handle.outsideDir, 'ws-two');
+    fs.mkdirSync(secondRoot, { recursive: true });
+
     const fakeHtml = path.join(handle.dir, 'bundle.html');
     fs.writeFileSync(
       fakeHtml,
@@ -34,12 +37,18 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       'utf8'
     );
 
+    expect(RESOURCE_META.ui.csp).toEqual({
+      connectDomains: [],
+      resourceDomains: [],
+      frameDomains: [],
+    });
+
     const server = createStudioServer({
-      allowedRoots: [handle.dir],
+      allowedRoots: [handle.dir, secondRoot],
       appHtmlPath: fakeHtml,
     });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    const client = new Client({ name: 'qa-unit-client', version: '0.1.0' });
+    const client = new Client({ name: 'qa-unit-client', version: '0.3.0' });
 
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
@@ -47,12 +56,20 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       const toolsList = await client.listTools();
       const toolMap = new Map(toolsList.tools.map((t) => [t.name, t]));
       expect([...toolMap.keys()].sort((a, b) => a.localeCompare(b))).toEqual([
+        'app_list_workspaces',
         'app_load_ast_graph',
         'app_load_sarif_summary',
         'app_load_session_forensics',
         'app_load_workspace_state',
         'open_qa11x_studio',
       ]);
+
+      // Strictly 1 model-visible tool
+      const modelVisible = toolsList.tools.filter((t) => {
+        const vis = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
+        return !Array.isArray(vis) || !vis.includes('app');
+      });
+      expect(modelVisible.map((t) => t.name)).toEqual(['open_qa11x_studio']);
 
       const openMeta = toolMap.get('open_qa11x_studio')?._meta as Record<string, unknown>;
       expect((openMeta?.ui as Record<string, unknown>)?.resourceUri).toBe(STUDIO_RESOURCE_URI);
@@ -65,6 +82,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       ]);
 
       for (const appTool of [
+        'app_list_workspaces',
         'app_load_workspace_state',
         'app_load_ast_graph',
         'app_load_session_forensics',
@@ -73,6 +91,14 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
         const meta = toolMap.get(appTool)?._meta as { ui?: { visibility?: string[] } };
         expect(meta?.ui?.visibility).toEqual(['app']);
       }
+
+      const listWsRes = await client.callTool({ name: 'app_list_workspaces', arguments: {} });
+      const listed = listWsRes.structuredContent as {
+        workspaces: Array<{ name: string; path: string; isDefault: boolean }>;
+      };
+      expect(listed.workspaces).toHaveLength(2);
+      expect(listed.workspaces[0]?.isDefault).toBe(true);
+      expect(listed.workspaces[1]?.isDefault).toBe(false);
 
       const openEmpty = await client.callTool({ name: 'open_qa11x_studio', arguments: {} });
       expect(openEmpty.isError).not.toBe(true);
@@ -89,7 +115,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
 
       const astRes = await client.callTool({
         name: 'app_load_ast_graph',
-        arguments: { selected_node_id: 'n1', max_nodes: 50 },
+        arguments: { selected_node_id: 'n1', max_nodes: 50, page: 1, page_size: 50, hop_depth: 2 },
       });
       expect((astRes.structuredContent as Record<string, unknown>)?.totalNodes).toBe(3);
 
@@ -109,18 +135,28 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       expect(escapeRes.isError).toBe(true);
 
       const readRes = await client.readResource({ uri: STUDIO_RESOURCE_URI });
-      expect(readRes.contents[0]?.mimeType).toBe(STUDIO_MIME_TYPE);
-      expect((readRes.contents[0] as { text?: string })?.text).toContain('<!doctype html>');
+      const first = readRes.contents[0] as {
+        mimeType?: string;
+        text?: string;
+        _meta?: { ui?: { csp?: Record<string, string[]> } };
+      };
+      expect(first?.mimeType).toBe(STUDIO_MIME_TYPE);
+      expect(first?.text).toContain('<!doctype html>');
+      expect(first?._meta?.ui?.csp).toEqual({
+        connectDomains: [],
+        resourceDomains: [],
+        frameDomains: [],
+      });
     } finally {
       await client.close();
       await server.close();
     }
 
-    // Virgin workspace over InMemoryTransport (covers virgin open summary & defaultStudioHtmlPath)
+    // Virgin workspace over InMemoryTransport
     const virginWs = createTempWorkspaces();
     const virginServer = createStudioServer({ defaultWorkspace: virginWs.dir });
     const [cv, sv] = InMemoryTransport.createLinkedPair();
-    const clientV = new Client({ name: 'qa-unit-virgin', version: '0.1.0' });
+    const clientV = new Client({ name: 'qa-unit-virgin', version: '0.3.0' });
     await Promise.all([virginServer.connect(sv), clientV.connect(cv)]);
     try {
       const openVirgin = await clientV.callTool({ name: 'open_qa11x_studio', arguments: {} });
@@ -133,7 +169,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       virginWs.cleanup();
     }
 
-    // Degraded workspace with blocked breaker over InMemoryTransport
+    // Degraded workspace with blocked breaker + missing HTML bundle error
     const degWs = createTempWorkspaces();
     fs.mkdirSync(path.join(degWs.dir, '.agents', '.cache'), { recursive: true });
     fs.writeFileSync(
@@ -141,7 +177,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       JSON.stringify({
         sessions: {
           'main:1': {
-            updated_at: '2026-12-13T00:00:00Z',
+            updated_at: '2026-12-14T00:00:00Z',
             stage_runs: { lint: [{ fingerprints: ['f1'] }] },
             streaks: { lint: 3 },
             oscillations: { lint: 0 },
@@ -155,7 +191,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       appHtmlPath: path.join(degWs.dir, 'does-not-exist.html'),
     });
     const [c2, s2] = InMemoryTransport.createLinkedPair();
-    const client2 = new Client({ name: 'qa-unit-client-2', version: '0.1.0' });
+    const client2 = new Client({ name: 'qa-unit-client-2', version: '0.3.0' });
     await Promise.all([missingHtmlServer.connect(s2), client2.connect(c2)]);
     try {
       const openBlocked = await client2.callTool({ name: 'open_qa11x_studio', arguments: {} });
@@ -171,17 +207,16 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
     }
   });
 
-  it('boots real compiled dist/server/index.js over stdio and serves ui://qa-11x/studio.html', async () => {
+  it('REQ-002 & REQ-006: boots compiled dist/server/index.js over stdio and serves CSP-hardened ui://qa-11x/studio.html', async () => {
     const repoRoot = process.cwd();
     const serverEntry = path.join(repoRoot, 'dist', 'server', 'index.js');
     expect(fs.existsSync(serverEntry)).toBe(true);
 
-    // Verify QA-CLI-TTY-01 CLI help & version flags exit immediately without hanging
     const helpOut = execFileSync(process.execPath, [serverEntry, '--help'], { encoding: 'utf8' });
     expect(helpOut).toContain('qa-11x-ui');
     expect(helpOut).toContain('--stdio');
     const verOut = execFileSync(process.execPath, [serverEntry, '--version'], { encoding: 'utf8' });
-    expect(verOut.trim()).toBe('qa-11x-ui 0.1.0');
+    expect(verOut.trim()).toBe('qa-11x-ui 0.3.0');
 
     handle = createTempWorkspaces();
     populateNominalWorkspace(handle.dir);
@@ -191,7 +226,7 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       args: [serverEntry, '--workspace', handle.dir, '--stdio'],
       stderr: 'pipe',
     });
-    const client = new Client({ name: 'qa-stdio-client', version: '0.1.0' });
+    const client = new Client({ name: 'qa-stdio-client', version: '0.3.0' });
     await client.connect(transport);
 
     try {
@@ -202,15 +237,25 @@ describe('MCP App Server Protocol (InMemoryTransport & Real Stdio dist/server/in
       expect((openMeta?.ui as Record<string, unknown>)?.resourceUri).toBe(STUDIO_RESOURCE_URI);
 
       const appTools = tools.filter((t) => t.name.startsWith('app_'));
-      expect(appTools).toHaveLength(4);
+      expect(appTools).toHaveLength(5);
       for (const t of appTools) {
         expect((t._meta as { ui?: { visibility?: string[] } })?.ui?.visibility).toEqual(['app']);
       }
 
       const res = await client.readResource({ uri: STUDIO_RESOURCE_URI });
-      const first = res.contents[0] as { mimeType?: string; text?: string };
+      const first = res.contents[0] as {
+        mimeType?: string;
+        text?: string;
+        _meta?: { ui?: { csp?: Record<string, string[]> } };
+      };
       expect(first?.mimeType).toBe(STUDIO_MIME_TYPE);
+      expect(first?._meta?.ui?.csp).toEqual({
+        connectDomains: [],
+        resourceDomains: [],
+        frameDomains: [],
+      });
       expect(first?.text).toContain('<!doctype html>');
+      expect(first?.text).toContain('Content-Security-Policy');
       expect(first?.text).toContain('<div id="app"></div>');
       expect(first?.text).not.toMatch(/<script\b[^>]*\bsrc=["']https?:\/\//i);
     } finally {

@@ -1,0 +1,54 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "qa-11x-degraded",
+          "rules": [
+            { "id": "SEC-R6-REJECTED", "properties": { "severity": "HIGH" } },
+            { "id": "SEC-R6-NAN", "defaultConfiguration": { "level": "warning" } }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SEC-R6-REJECTED",
+          "level": "error",
+          "message": { "text": "Rejected suppression must remain active per R6" },
+          "suppressions": [
+            { "kind": "external", "status": "rejected", "justification": "qa-11x-ignore: rejected by reviewer" }
+          ],
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/server/readers/forensicsReader.ts" },
+                "region": { "startLine": 25 }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "bb85f45f5cd1d98907ad2301f6cf7a4863d80ad7eecae7912ef38e65d1ea2d5e"
+          }
+        },
+        {
+          "ruleId": "SEC-R6-NAN",
+          "level": "warning",
+          "properties": { "security-severity": "not-a-number" },
+          "message": { "text": "Non-numeric security-severity falls through cleanly to level" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/server/readers/workspaceReader.ts" },
+                "region": { "startLine": 33 }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "3664b52c947dd74ddf10427b06a80f5fbe2b9c80155ab56ed415fbea060c0e99"
+          }
+        }
+      ]
+    }
+  ]
+}

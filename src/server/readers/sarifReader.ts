@@ -15,10 +15,12 @@ import {
   isPlainRecord,
   parseJsonSafe,
   readContainedTextFile,
+  readFileNoFollow,
   readStringField,
   redactSensitiveText,
   resolveContainedFile,
 } from '../security.js';
+import { BoundedFileCache, computeFilesSignature } from './readerCache.js';
 
 const SARIF_DIRS = ['.agents/artifacts', '.agents/.cache/sarif'] as const;
 const IGNORED_SCAN_DIRS = new Set([
@@ -46,9 +48,43 @@ const SOURCE_SCAN_EXTS = new Set([
   '.yml',
   '.yaml',
 ]);
-const MAX_SOURCE_SCAN_FILES = 400;
+export const MAX_SOURCE_SCAN_FILES = 400;
 const MAX_SOURCE_SCAN_BYTES = 512 * 1024;
 const QA_IGNORE_MARKER = 'qa-11x-ignore';
+const DIGITS_ONLY_RE = /^\d+$/;
+const DECIMAL_WITH_DOT_RE = /^\d+\.\d*$/;
+const LEADING_DOT_DEC_RE = /^\.\d+$/;
+const EXPONENT_RE = /^[+-]?\d+$/;
+
+interface ParsedRuleMeta {
+  readonly id: string;
+  readonly meta: RuleSeverityMeta;
+}
+
+interface ResultLocation {
+  readonly file: string;
+  readonly line: number;
+}
+
+interface SuppressionState {
+  readonly suppressed: boolean;
+  readonly hasQaIgnore: boolean;
+}
+
+interface IgnoreScanResult {
+  readonly count: number;
+  readonly truncated: boolean;
+}
+
+interface ParsedSarifRuns {
+  readonly runs: unknown[] | null;
+  readonly error: string | null;
+}
+
+interface SafePagination {
+  readonly page: number;
+  readonly pageSize: number;
+}
 
 export interface SarifQueryOptions {
   readonly severity?: SarifSeverity;
@@ -70,11 +106,28 @@ interface ParsedRunAccumulator {
   sarifQaIgnoreCount: number;
 }
 
+interface CachedSarifSnapshot {
+  readonly filesScanned: readonly string[];
+  readonly findings: readonly SarifFindingItem[];
+  readonly severityCounts: Readonly<Record<SarifSeverity, number>>;
+  readonly suppressionsCount: number;
+  readonly sarifQaIgnoreCount: number;
+  readonly warnings: readonly string[];
+}
+
+interface IgnoreScanState {
+  readonly files: string[];
+  truncated: boolean;
+}
+
+const sarifSnapshotCache = new BoundedFileCache<CachedSarifSnapshot>();
+
 const VALID_SEV_MAP: Readonly<Record<string, SarifSeverity | undefined>> = {
   CRITICAL: 'CRITICAL',
   HIGH: 'HIGH',
   MEDIUM: 'MEDIUM',
   LOW: 'LOW',
+  INFO: 'LOW',
 };
 
 function asObj(value: unknown): Record<string, unknown> | null {
@@ -85,15 +138,49 @@ function parseExplicitSeverity(raw: unknown): SarifSeverity | undefined {
   return typeof raw === 'string' ? VALID_SEV_MAP[raw.trim().toUpperCase()] : undefined;
 }
 
+function stripNumericSign(raw: string): string {
+  const first = raw[0];
+  return first === '+' || first === '-' ? raw.slice(1) : raw;
+}
+
+function isDecimalMantissa(raw: string | undefined): boolean {
+  if (!raw) {
+    return false;
+  }
+  const unsigned = stripNumericSign(raw);
+  return (
+    DIGITS_ONLY_RE.test(unsigned) ||
+    DECIMAL_WITH_DOT_RE.test(unsigned) ||
+    LEADING_DOT_DEC_RE.test(unsigned)
+  );
+}
+
+function isValidExponent(exp: string | undefined): boolean {
+  return exp === undefined || EXPONENT_RE.test(exp);
+}
+
+function isFiniteFloatLiteral(trimmed: string): boolean {
+  const parts = trimmed.toLowerCase().split('e');
+  if (parts.length > 2) {
+    return false;
+  }
+  return isDecimalMantissa(parts[0]) && isValidExponent(parts[1]);
+}
+
+function parseFiniteStringNumber(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!isFiniteFloatLiteral(trimmed)) {
+    return undefined;
+  }
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : undefined;
+}
+
 function parseFiniteNumber(raw: unknown): number | undefined {
   if (typeof raw === 'number') {
     return Number.isFinite(raw) ? raw : undefined;
   }
-  if (typeof raw !== 'string') {
-    return undefined;
-  }
-  const num = Number.parseFloat(raw.trim());
-  return Number.isFinite(num) ? num : undefined;
+  return typeof raw === 'string' ? parseFiniteStringNumber(raw) : undefined;
 }
 
 function mapCvssToSeverity(score: number): SarifSeverity {
@@ -133,9 +220,7 @@ function extractRuleMetaFields(
   };
 }
 
-function parseSingleRuleMeta(
-  rule: unknown
-): { readonly id: string; readonly meta: RuleSeverityMeta } | null {
+function parseSingleRuleMeta(rule: unknown): ParsedRuleMeta | null {
   const obj = asObj(rule);
   if (!obj || typeof obj.id !== 'string') {
     return null;
@@ -159,34 +244,41 @@ function buildRuleMetaMap(runObj: Record<string, unknown>): Map<string, RuleSeve
   return map;
 }
 
-function resolveItemCvss(
-  props: Record<string, unknown> | null,
-  meta: RuleSeverityMeta | undefined
-): number | undefined {
-  const fromItem = props ? parseFiniteNumber(props['security-severity']) : undefined;
-  return fromItem ?? (meta ? meta.cvss : undefined);
+function resolveResultPropsSeverity(props: Record<string, unknown> | null): SarifSeverity | null {
+  if (!props) {
+    return null;
+  }
+  const explicit = parseExplicitSeverity(props.severity);
+  if (explicit) {
+    return explicit;
+  }
+  const cvss = parseFiniteNumber(props['security-severity']);
+  return cvss !== undefined ? mapCvssToSeverity(cvss) : null;
 }
 
-function resolveItemExplicitSeverity(
-  props: Record<string, unknown> | null,
-  meta: RuleSeverityMeta | undefined
-): SarifSeverity | undefined {
-  const fromItem = props ? parseExplicitSeverity(props.severity) : undefined;
-  return fromItem ?? (meta ? meta.explicitSeverity : undefined);
+function resolveRuleMetaSeverity(meta: RuleSeverityMeta | undefined): SarifSeverity | null {
+  if (!meta) {
+    return null;
+  }
+  if (meta.explicitSeverity) {
+    return meta.explicitSeverity;
+  }
+  return meta.cvss !== undefined ? mapCvssToSeverity(meta.cvss) : null;
 }
 
+// R6 unified precedence: result.properties.severity > result.properties["security-severity"] >
+// rule.properties.severity > rule.properties["security-severity"] > result.level > rule.defaultConfiguration.level
 function resolveResultSeverity(
   item: Record<string, unknown>,
   meta: RuleSeverityMeta | undefined
 ): SarifSeverity {
-  const props = asObj(item.properties);
-  const cvss = resolveItemCvss(props, meta);
-  if (cvss !== undefined) {
-    return mapCvssToSeverity(cvss);
+  const fromResult = resolveResultPropsSeverity(asObj(item.properties));
+  if (fromResult) {
+    return fromResult;
   }
-  const explicit = resolveItemExplicitSeverity(props, meta);
-  if (explicit) {
-    return explicit;
+  const fromRule = resolveRuleMetaSeverity(meta);
+  if (fromRule) {
+    return fromRule;
   }
   const rawLevel = readStringField(item, 'level', '');
   return mapLevelToSeverity(rawLevel || (meta ? meta.defaultLevel : undefined));
@@ -203,10 +295,7 @@ function readRegionStartLine(reg: Record<string, unknown> | null): number {
   return typeof raw === 'number' && raw >= 1 ? Math.trunc(raw) : 1;
 }
 
-function extractResultLocation(item: Record<string, unknown>): {
-  readonly file: string;
-  readonly line: number;
-} {
+function extractResultLocation(item: Record<string, unknown>): ResultLocation {
   const phys = readPhysicalLocation(item);
   const art = phys ? asObj(phys.artifactLocation) : null;
   const reg = phys ? asObj(phys.region) : null;
@@ -214,7 +303,7 @@ function extractResultLocation(item: Record<string, unknown>): {
   return { file: uri.replace(/^file:\/\//, ''), line: readRegionStartLine(reg) };
 }
 
-function isAcceptedSuppression(entry: Record<string, unknown>): boolean {
+function isActiveSuppression(entry: Record<string, unknown>): boolean {
   return readStringField(entry, 'status', 'accepted').toLowerCase() !== 'rejected';
 }
 
@@ -222,15 +311,13 @@ function hasQaIgnoreJustification(entry: Record<string, unknown>): boolean {
   return readStringField(entry, 'justification', '').toLowerCase().includes(QA_IGNORE_MARKER);
 }
 
-function inspectSuppressionState(rawSuppressions: unknown): {
-  readonly suppressed: boolean;
-  readonly hasQaIgnore: boolean;
-} {
+function inspectSuppressionState(rawSuppressions: unknown): SuppressionState {
   const list = Array.isArray(rawSuppressions) ? rawSuppressions : [];
   const records = list.map(asObj).filter((item): item is Record<string, unknown> => item !== null);
+  const active = records.filter(isActiveSuppression);
   return {
-    suppressed: records.some(isAcceptedSuppression),
-    hasQaIgnore: records.some(hasQaIgnoreJustification),
+    suppressed: active.length > 0,
+    hasQaIgnore: active.some(hasQaIgnoreJustification),
   };
 }
 
@@ -311,25 +398,30 @@ function listSarifFiles(workspaceRoot: string): string[] {
 }
 
 function countMarkerLinesInFile(absPath: string): number {
-  const stat = fs.lstatSync(absPath, { throwIfNoEntry: false });
-  if (!stat || !stat.isFile() || stat.size > MAX_SOURCE_SCAN_BYTES) {
+  const res = readFileNoFollow(absPath, MAX_SOURCE_SCAN_BYTES);
+  if (!res.ok || !res.content.toLowerCase().includes(QA_IGNORE_MARKER)) {
     return 0;
   }
-  const text = fs.readFileSync(absPath, 'utf8');
-  if (!text.toLowerCase().includes(QA_IGNORE_MARKER)) {
-    return 0;
-  }
-  return text.split(/\r?\n/).filter((line) => line.toLowerCase().includes(QA_IGNORE_MARKER)).length;
+  const lines = res.content.split(/\r?\n/);
+  return lines.filter((line) => line.toLowerCase().includes(QA_IGNORE_MARKER)).length;
 }
 
 function isCollectibleSourceFile(entry: fs.Dirent): boolean {
   return entry.isFile() && SOURCE_SCAN_EXTS.has(path.extname(entry.name));
 }
 
+function pushSourceFileOrTruncate(fullPath: string, state: IgnoreScanState): void {
+  if (state.files.length >= MAX_SOURCE_SCAN_FILES) {
+    state.truncated = true;
+    return;
+  }
+  state.files.push(fullPath);
+}
+
 function processScanEntry(
   dirAbs: string,
   entry: fs.Dirent,
-  collected: string[],
+  state: IgnoreScanState,
   depth: number
 ): void {
   if (entry.isSymbolicLink()) {
@@ -337,42 +429,65 @@ function processScanEntry(
   }
   const full = path.join(dirAbs, entry.name);
   if (entry.isDirectory() && !IGNORED_SCAN_DIRS.has(entry.name)) {
-    collectSourceFilesForIgnoreScan(full, collected, depth + 1);
+    collectSourceFilesForIgnoreScan(full, state, depth + 1);
     return;
   }
   if (isCollectibleSourceFile(entry)) {
-    collected.push(full);
+    pushSourceFileOrTruncate(full, state);
   }
 }
 
-function collectSourceFilesForIgnoreScan(dirAbs: string, collected: string[], depth: number): void {
-  if (depth > 6 || collected.length >= MAX_SOURCE_SCAN_FILES) {
+function collectSourceFilesForIgnoreScan(
+  dirAbs: string,
+  state: IgnoreScanState,
+  depth: number
+): void {
+  if (depth > 6 || state.truncated) {
     return;
   }
-  for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
-    if (collected.length >= MAX_SOURCE_SCAN_FILES) {
+  const entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (state.truncated) {
       break;
     }
-    processScanEntry(dirAbs, entry, collected, depth);
+    processScanEntry(dirAbs, entry, state, depth);
   }
 }
 
-function countWorkspaceQaIgnores(workspaceRoot: string): number {
-  const files: string[] = [];
+function countWorkspaceQaIgnores(workspaceRoot: string): IgnoreScanResult {
+  const state: IgnoreScanState = { files: [], truncated: false };
   try {
-    collectSourceFilesForIgnoreScan(workspaceRoot, files, 0);
+    collectSourceFilesForIgnoreScan(workspaceRoot, state, 0);
   } catch {
-    return 0;
+    return { count: 0, truncated: false };
   }
-  return files.reduce((sum, file) => sum + countMarkerLinesInFile(file), 0);
+  const count = state.files.reduce((sum, file) => sum + countMarkerLinesInFile(file), 0);
+  return { count, truncated: state.truncated };
 }
 
-function parseSarifRuns(rawContent: string): unknown[] | null {
+function parseSarifRuns(rawContent: string): ParsedSarifRuns {
   const parsed = parseJsonSafe(rawContent);
-  if (!parsed.ok || !isPlainRecord(parsed.value)) {
-    return null;
+  if (!parsed.ok) {
+    return { runs: null, error: parsed.message };
   }
-  return Array.isArray(parsed.value.runs) ? parsed.value.runs : null;
+  if (!isPlainRecord(parsed.value) || !Array.isArray(parsed.value.runs)) {
+    return { runs: null, error: 'Invalid SARIF 2.1.0 document.' };
+  }
+  return { runs: parsed.value.runs, error: null };
+}
+
+function ingestParsedSarifRuns(
+  runs: readonly unknown[],
+  fallbackEngine: string,
+  acc: ParsedRunAccumulator
+): void {
+  for (const run of runs) {
+    const runObj = asObj(run);
+    if (runObj) {
+      ingestSarifRun(runObj, fallbackEngine, acc);
+    }
+  }
 }
 
 function ingestSarifFile(
@@ -386,18 +501,41 @@ function ingestSarifFile(
     warnings.push(`${relFile}: ${res.message}`);
     return;
   }
-  const runs = parseSarifRuns(res.content);
+  const { runs, error } = parseSarifRuns(res.content);
   if (!runs) {
-    warnings.push(`${relFile}: Invalid SARIF 2.1.0 document.`);
+    warnings.push(`${relFile}: ${error ?? 'Invalid SARIF 2.1.0 document.'}`);
     return;
   }
-  const fallbackEngine = path.basename(relFile, '.sarif');
-  for (const run of runs) {
-    const runObj = asObj(run);
-    if (runObj) {
-      ingestSarifRun(runObj, fallbackEngine, acc);
-    }
+  ingestParsedSarifRuns(runs, path.basename(relFile, '.sarif'), acc);
+}
+
+function loadCachedSarifSnapshot(workspaceRoot: string): CachedSarifSnapshot {
+  const filesScanned = listSarifFiles(workspaceRoot);
+  const sig = computeFilesSignature(workspaceRoot, filesScanned);
+  const hit = sarifSnapshotCache.get(workspaceRoot, sig);
+  if (hit) {
+    return hit;
   }
+  const warnings: string[] = [];
+  const acc: ParsedRunAccumulator = {
+    findings: [],
+    severityCounts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
+    suppressionsCount: 0,
+    sarifQaIgnoreCount: 0,
+  };
+  for (const relFile of filesScanned) {
+    ingestSarifFile(workspaceRoot, relFile, acc, warnings);
+  }
+  const snapshot: CachedSarifSnapshot = {
+    filesScanned,
+    findings: acc.findings,
+    severityCounts: acc.severityCounts,
+    suppressionsCount: acc.suppressionsCount,
+    sarifQaIgnoreCount: acc.sarifQaIgnoreCount,
+    warnings,
+  };
+  sarifSnapshotCache.set(workspaceRoot, sig, snapshot);
+  return snapshot;
 }
 
 function matchesSarifFilter(
@@ -415,13 +553,7 @@ function matchesSarifFilter(
   return hay.includes(needle);
 }
 
-function clampPagination(
-  page?: number,
-  pageSize?: number
-): {
-  readonly page: number;
-  readonly pageSize: number;
-} {
+function clampPagination(page?: number, pageSize?: number): SafePagination {
   const safeSize =
     typeof pageSize === 'number' && Number.isFinite(pageSize)
       ? Math.max(1, Math.min(MAX_SARIF_PAGE_SIZE, Math.trunc(pageSize)))
@@ -438,23 +570,24 @@ function resolveSarifMode(filesCount: number, warningsCount: number): WorkspaceM
   return filesCount > 0 ? 'nominal' : 'virgin';
 }
 
+export function clearSarifReaderCache(): void {
+  sarifSnapshotCache.clear();
+}
+
 export function loadSarifSummary(
   workspaceRoot: string,
   options: SarifQueryOptions = {}
 ): SarifSummaryPayload {
-  const warnings: string[] = [];
-  const filesScanned = listSarifFiles(workspaceRoot);
-  const acc: ParsedRunAccumulator = {
-    findings: [],
-    severityCounts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
-    suppressionsCount: 0,
-    sarifQaIgnoreCount: 0,
-  };
-  for (const relFile of filesScanned) {
-    ingestSarifFile(workspaceRoot, relFile, acc, warnings);
+  const snapshot = loadCachedSarifSnapshot(workspaceRoot);
+  const ignoreScan = countWorkspaceQaIgnores(workspaceRoot);
+  const warnings = [...snapshot.warnings];
+  if (ignoreScan.truncated) {
+    warnings.push(
+      `qa-11x-ignore source scan truncated at ${MAX_SOURCE_SCAN_FILES}-file cap (qaIgnoreScanTruncated=true).`
+    );
   }
   const needle = redactSensitiveText((options.query ?? '').trim()).toLowerCase();
-  const filtered = acc.findings.filter((item) =>
+  const filtered = snapshot.findings.filter((item) =>
     matchesSarifFilter(item, options.severity, needle)
   );
   const { page, pageSize } = clampPagination(options.page, options.pageSize);
@@ -464,12 +597,13 @@ export function loadSarifSummary(
 
   return {
     workspaceName: redactSensitiveText(path.basename(workspaceRoot) || 'workspace'),
-    mode: resolveSarifMode(filesScanned.length, warnings.length),
+    mode: resolveSarifMode(snapshot.filesScanned.length, warnings.length),
     warnings,
-    filesScanned,
-    severityCounts: acc.severityCounts,
-    suppressionsCount: acc.suppressionsCount,
-    qaIgnoreCount: countWorkspaceQaIgnores(workspaceRoot) + acc.sarifQaIgnoreCount,
+    filesScanned: snapshot.filesScanned,
+    severityCounts: snapshot.severityCounts,
+    suppressionsCount: snapshot.suppressionsCount,
+    qaIgnoreCount: ignoreScan.count + snapshot.sarifQaIgnoreCount,
+    qaIgnoreScanTruncated: ignoreScan.truncated,
     page: safePage,
     pageSize,
     totalFindings: filtered.length,

@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0",
+  "redact": "full",
+  "report": {
+    "transcript_path": "degraded-session.jsonl",
+    "skill_timeline": [],
+    "token_and_turn_stats": {
+      "total_events": 6,
+      "tool_calls": 2,
+      "approx_tokens": 500,
+      "top_tools": [{ "tool": "run_command", "count": 2 }]
+    },
+    "dimensions_summary": {
+      "skill_timeline": 0,
+      "rule_zero_violations": 1,
+      "repeated_work": 0,
+      "token_and_turn_stats": 0,
+      "plan_and_evidence_gaps": 0
+    },
+    "findings": [
+      {
+        "dimension": "rule_zero_violations",
+        "severity": "HIGH",
+        "citation": "degraded-session.jsonl:4",
+        "lineNumber": 4,
+        "message": "Synthetic leak Bearer FAKE_TEST_ONLY_BEARER_987654321 and owner@example.com"
+      }
+    ]
+  }
+}

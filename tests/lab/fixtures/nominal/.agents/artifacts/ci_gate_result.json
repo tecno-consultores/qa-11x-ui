@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "provider": "gitlab",
+  "tier": "enterprise",
+  "lang": "en",
+  "blast_plan_tier": "LOW",
+  "estimated_savings_pct": 42,
+  "graph": "ready",
+  "skipped_gates": 0,
+  "sarif_path": ".agents/.cache/sarif/qa-11x.sarif",
+  "verdict_sha": "d79a47fc6161",
+  "exports": ".agents/artifacts/sarif-summary.md",
+  "verdict": "PASS",
+  "exit_code": 0
+}

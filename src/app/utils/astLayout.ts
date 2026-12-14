@@ -11,6 +11,15 @@ export const AST_COL_WIDTH = 228;
 export const AST_COL_GAP = 64;
 export const AST_ROW_GAP = 16;
 
+export type AstEdgeRole = 'incoming' | 'outgoing' | 'cycle' | 'violation' | 'default';
+
+export interface AstLayoutHighlightSets {
+  readonly incomingIds?: ReadonlySet<string>;
+  readonly outgoingIds?: ReadonlySet<string>;
+  readonly cycleEdgeKeys?: ReadonlySet<string>;
+  readonly violationEdgeKeys?: ReadonlySet<string>;
+}
+
 export interface PositionedAstNode {
   readonly node: AstGraphNode;
   readonly x: number;
@@ -26,7 +35,7 @@ export interface PositionedAstEdge {
   readonly target: string;
   readonly relation: string;
   readonly pathData: string;
-  readonly role: 'incoming' | 'outgoing' | 'default';
+  readonly role: AstEdgeRole;
 }
 
 export interface AstSvgLayout {
@@ -40,6 +49,10 @@ export interface AstSvgLayout {
   }[];
   readonly nodes: readonly PositionedAstNode[];
   readonly edges: readonly PositionedAstEdge[];
+}
+
+export function edgePairKey(source: string, target: string): string {
+  return `${source}->${target}`;
 }
 
 export function clampAstZoom(value: number): number {
@@ -66,17 +79,60 @@ function buildEdgePath(src: PositionedAstNode, dst: PositionedAstNode): string {
   return `M ${x1} ${src.cy} C ${x1 + dir * dx} ${src.cy}, ${x2 - dir * dx} ${dst.cy}, ${x2} ${dst.cy}`;
 }
 
-function classifyEdgeRole(
+function isIncomingEdge(
   edge: AstGraphEdge,
-  selectedId: string | null
-): 'incoming' | 'outgoing' | 'default' {
+  selectedId: string,
+  incomingIds?: ReadonlySet<string>
+): boolean {
+  if (edge.target === selectedId) {
+    return true;
+  }
+  return Boolean(incomingIds && incomingIds.has(edge.source) && incomingIds.has(edge.target));
+}
+
+function isOutgoingEdge(
+  edge: AstGraphEdge,
+  selectedId: string,
+  outgoingIds?: ReadonlySet<string>
+): boolean {
+  if (edge.source === selectedId) {
+    return true;
+  }
+  return Boolean(outgoingIds && outgoingIds.has(edge.source) && outgoingIds.has(edge.target));
+}
+
+function hasHighlightedEdge(keys: ReadonlySet<string> | undefined, key: string): boolean {
+  return Boolean(keys?.has(key));
+}
+
+function classifySelectionEdgeRole(
+  edge: AstGraphEdge,
+  selectedId: string | null,
+  highlights: AstLayoutHighlightSets
+): AstEdgeRole {
   if (!selectedId) {
     return 'default';
   }
-  if (edge.target === selectedId) {
+  if (isIncomingEdge(edge, selectedId, highlights.incomingIds)) {
     return 'incoming';
   }
-  return edge.source === selectedId ? 'outgoing' : 'default';
+  return isOutgoingEdge(edge, selectedId, highlights.outgoingIds) ? 'outgoing' : 'default';
+}
+
+function classifyEdgeRole(
+  edge: AstGraphEdge,
+  selectedId: string | null,
+  highlights?: AstLayoutHighlightSets
+): AstEdgeRole {
+  const sets = highlights ?? {};
+  const pairKey = edgePairKey(edge.source, edge.target);
+  if (hasHighlightedEdge(sets.violationEdgeKeys, pairKey)) {
+    return 'violation';
+  }
+  if (hasHighlightedEdge(sets.cycleEdgeKeys, pairKey)) {
+    return 'cycle';
+  }
+  return classifySelectionEdgeRole(edge, selectedId, sets);
 }
 
 function groupNodesIntoColumns(nodes: readonly AstGraphNode[]): Map<number, AstGraphNode[]> {
@@ -102,7 +158,8 @@ function groupNodesIntoColumns(nodes: readonly AstGraphNode[]): Map<number, AstG
 export function computeAstSvgLayout(
   nodes: readonly AstGraphNode[],
   edges: readonly AstGraphEdge[],
-  selectedNodeId: string | null
+  selectedNodeId: string | null,
+  highlights?: AstLayoutHighlightSets
 ): AstSvgLayout {
   const buckets = groupNodesIntoColumns(nodes);
   const sortedEntries = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
@@ -150,7 +207,7 @@ export function computeAstSvgLayout(
       target: edge.target,
       relation: edge.relation,
       pathData: buildEdgePath(src, dst),
-      role: classifyEdgeRole(edge, selectedNodeId),
+      role: classifyEdgeRole(edge, selectedNodeId, highlights),
     });
   });
 

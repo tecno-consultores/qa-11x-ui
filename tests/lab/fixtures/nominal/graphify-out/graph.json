@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {
+      "id": "fn:api:openStudio",
+      "label": "openStudio",
+      "source_file": "src/api/studio.ts",
+      "source_location": "src/api/studio.ts:10",
+      "kind": "function",
+      "community": 0
+    },
+    {
+      "id": "fn:service:loadState",
+      "label": "loadState",
+      "source_file": "src/service/state.ts",
+      "source_location": "src/service/state.ts:20",
+      "kind": "function",
+      "community": 1
+    },
+    {
+      "id": "fn:domain:validateSeal",
+      "label": "validateSeal",
+      "source_file": "src/domain/seal.ts",
+      "source_location": "src/domain/seal.ts:30",
+      "kind": "function",
+      "community": 2
+    }
+  ],
+  "links": [
+    { "source": "fn:api:openStudio", "target": "fn:service:loadState", "relation": "calls" },
+    { "source": "fn:service:loadState", "target": "fn:domain:validateSeal", "relation": "calls" }
+  ]
+}

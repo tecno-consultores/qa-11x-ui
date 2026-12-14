@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 3,
+  "tier": "enterprise",
+  "tierConfirmedByUser": true,
+  "lang": "en",
+  "stacks": ["node-backend", "vue3"],
+  "governanceDocs": {
+    "CHANGELOG.md": "enabled",
+    "ROADMAP.md": "enabled",
+    "TESTING.md": "enabled",
+    "SECURITY.md": "enabled"
+  },
+  "ruleZeroEphemeralDocker": true,
+  "roadmapPolicy": "living"
+}

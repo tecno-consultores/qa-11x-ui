@@ -1,0 +1,29 @@
+{
+  "ast_dependents": ["src/server/studioServer.ts"],
+  "attestation_sha256": "d79a47fc6161eded323f8aa5f7975036b4cbc8f6bf4737c20c326e1611fafa61",
+  "blocking_reasons": [],
+  "breaker_health": {
+    "blocked": false,
+    "max_streak": 0,
+    "total_oscillations": 0
+  },
+  "changed_files": ["src/server/readers/forensicsReader.ts"],
+  "diff_coverage": {
+    "branch_coverage_pct": 96.5,
+    "line_coverage_pct": 98.5,
+    "status": "PASS"
+  },
+  "generated_at_utc": "2026-12-14T10:00:00Z",
+  "git_head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+  "git_tree_sha": "f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3b2a1f6e5",
+  "manifest_sha256": null,
+  "qa_evidence_stages": ["lint", "unit"],
+  "release_gate": {
+    "decision": "GO",
+    "scope": "full"
+  },
+  "risk_level": "BAJO",
+  "schema_version": 1,
+  "verdict": "APTO PARA MERGE",
+  "worktree_clean": true
+}

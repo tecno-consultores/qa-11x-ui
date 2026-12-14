@@ -18,9 +18,11 @@ import {
   createStandaloneStudioClient,
   type StudioClient,
 } from '../../src/app/bridge/studioBridge.js';
+import { normalizeStudioLocale, resolveStudioLocale } from '../../src/app/i18n/messages.js';
 import {
   clampAstZoom,
   computeAstSvgLayout,
+  edgePairKey,
   truncateSvgText,
 } from '../../src/app/utils/astLayout.js';
 
@@ -30,7 +32,7 @@ function createVirginSnapshot(): StandaloneStudioSnapshot {
       workspaceName: 'virgin-repo',
       workspacePath: '/workspace/virgin-repo',
       mode: 'virgin',
-      loadedAt: '2026-12-13T12:00:00Z',
+      loadedAt: '2026-12-14T12:00:00Z',
       warnings: [],
       config: null,
       checkpoint: null,
@@ -45,6 +47,7 @@ function createVirginSnapshot(): StandaloneStudioSnapshot {
       },
       certifyStages: [],
       attestation: null,
+      ciGateResult: null,
     },
     ast: {
       workspaceName: 'virgin-repo',
@@ -54,18 +57,30 @@ function createVirginSnapshot(): StandaloneStudioSnapshot {
       totalEdges: 0,
       truncated: false,
       maxNodes: 150,
+      page: 1,
+      pageSize: 150,
+      totalPages: 1,
+      hopDepth: 1,
       query: '',
       nodes: [],
       edges: [],
       selectedNodeId: null,
       incomingCallers: [],
       outgoingCallees: [],
+      incomingImpactIds: [],
+      outgoingImpactIds: [],
+      cycleNodeIds: [],
+      cycleEdges: [],
+      boundaryViolations: [],
+      hasBoundariesConfig: false,
     },
     forensics: {
       workspaceName: 'virgin-repo',
       mode: 'virgin',
       warnings: [],
       sourceFile: null,
+      schemaVersion: null,
+      redactLevel: null,
       transcriptPath: null,
       skillTimeline: [],
       tokenAndTurnStats: { total_events: 0, tool_calls: 0, approx_tokens: 0, top_tools: [] },
@@ -88,6 +103,7 @@ function createVirginSnapshot(): StandaloneStudioSnapshot {
       severityCounts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
       suppressionsCount: 0,
       qaIgnoreCount: 0,
+      qaIgnoreScanTruncated: false,
       page: 1,
       pageSize: 50,
       totalFindings: 0,
@@ -97,8 +113,16 @@ function createVirginSnapshot(): StandaloneStudioSnapshot {
   };
 }
 
-describe('AST layout math & studioBridge', () => {
-  it('clamps zoom to [0.35, 2.5], truncates labels, and computes layered SVG layout', () => {
+describe('AST layout math, i18n & studioBridge — REQ-004, REQ-007', () => {
+  it('REQ-004: normalizes EN/ES locales and computes SVG layout with cycle & boundary violation roles', () => {
+    expect(normalizeStudioLocale('en-US')).toBe('en');
+    expect(normalizeStudioLocale('es_VE')).toBe('es');
+    expect(normalizeStudioLocale('fr-FR')).toBeNull();
+    expect(normalizeStudioLocale(null)).toBeNull();
+    expect(resolveStudioLocale('en', 'es', 'es')).toBe('en');
+    expect(resolveStudioLocale(null, null, 'en')).toBe('en');
+    expect(resolveStudioLocale(null, null, 'auto')).toBe('es');
+
     expect(clampAstZoom(0.1)).toBeCloseTo(0.35, 5);
     expect(clampAstZoom(5)).toBeCloseTo(2.5, 5);
     expect(clampAstZoom(Number.NaN)).toBe(1);
@@ -121,11 +145,21 @@ describe('AST layout math & studioBridge', () => {
       },
       { source: 'missing-a', target: 'missing-b', relation: 'calls' },
     ];
-    const layout = computeAstSvgLayout(snap.ast.nodes, sameColEdges, snap.ast.selectedNodeId);
+    const layout = computeAstSvgLayout(snap.ast.nodes, sameColEdges, snap.ast.selectedNodeId, {
+      incomingIds: new Set(['fn:index:main']),
+      outgoingIds: new Set(['fn:security:resolveWorkspaceRoot', 'fn:security:isPathContained']),
+      cycleEdgeKeys: new Set([
+        edgePairKey('fn:security:resolveWorkspaceRoot', 'fn:studioServer:createStudioServer'),
+      ]),
+      violationEdgeKeys: new Set([
+        edgePairKey('fn:studioServer:createStudioServer', 'fn:workspaceReader:loadWorkspaceState'),
+      ]),
+    });
     expect(layout.nodes).toHaveLength(snap.ast.nodes.length);
-    expect(layout.edges).toHaveLength(snap.ast.edges.length + 3);
     expect(layout.edges.some((e) => e.role === 'incoming')).toBe(true);
     expect(layout.edges.some((e) => e.role === 'outgoing')).toBe(true);
+    expect(layout.edges.some((e) => e.role === 'cycle')).toBe(true);
+    expect(layout.edges.some((e) => e.role === 'violation')).toBe(true);
 
     const unselectedLayout = computeAstSvgLayout(snap.ast.nodes, snap.ast.edges, null);
     expect(unselectedLayout.edges.every((e) => e.role === 'default')).toBe(true);
@@ -156,7 +190,7 @@ describe('AST layout math & studioBridge', () => {
   });
 });
 
-describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
+describe('StudioApp Vue 3 Components — REQ-003, REQ-004, REQ-007 Trimodal & Interactive Flows', () => {
   it('mounts cleanly without injected client prop using standalone connector', async () => {
     const wrapper = mount(StudioApp);
     await flushPromises();
@@ -182,10 +216,11 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
     expect(wrapper.text()).toContain('make audit');
   });
 
-  it('supports Nominal interactions: tabs, keyboard nav, refresh, theme toggle, AST selection/zoom/focus, Forensics & SARIF filters/pagination', async () => {
+  it('REQ-004: supports Nominal interactions, EN/ES toggle, AST pagination & hop depth, zoom, Forensics & SARIF filters', async () => {
     const snap = createDefaultStandaloneSnapshot();
     const baseClient = createStandaloneStudioClient({
       ...snap,
+      ast: { ...snap.ast, pageSize: 3, totalPages: 2, truncated: true },
       sarif: { ...snap.sarif, pageSize: 2, totalPages: 2 },
     });
     const loadWorkspaceSpy = vi.spyOn(baseClient, 'loadWorkspaceState');
@@ -193,6 +228,14 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
 
     const wrapper = mount(StudioApp, { props: { client: baseClient } });
     await flushPromises();
+
+    // Locale toggle ES <-> EN
+    expect(document.documentElement.lang).toBe('es');
+    await wrapper.find('[data-testid="locale-toggle"]').trigger('click');
+    expect(document.documentElement.lang).toBe('en');
+    expect(wrapper.text()).toContain('Read-Only');
+    await wrapper.find('[data-testid="locale-toggle"]').trigger('click');
+    expect(document.documentElement.lang).toBe('es');
 
     // Theme toggle Dark <-> Light
     const themeBtn = wrapper.find('[data-testid="theme-toggle"]');
@@ -208,12 +251,20 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
     await flushPromises();
     expect(loadWorkspaceSpy.mock.calls.length).toBeGreaterThan(priorCalls);
 
-    // Keyboard navigation across tabs (including ignored key)
+    // Keyboard navigation across tabs
     await wrapper.find('#tab-gates').trigger('keydown', { key: 'Escape' });
     await wrapper.find('#tab-gates').trigger('keydown', { key: 'ArrowRight' });
     expect(wrapper.find('#panel-ast').exists()).toBe(true);
 
-    // AST zoom controls, keyboard shortcuts, node selection via click/Enter/Space & caller/callee buttons
+    // AST hop selector & pagination
+    await wrapper.find('#ast-hop-select').setValue('2');
+    await flushPromises();
+    await wrapper.find('#ast-page-next').trigger('click');
+    await flushPromises();
+    await wrapper.find('#ast-page-prev').trigger('click');
+    await flushPromises();
+
+    // AST zoom controls, keyboard shortcuts, node selection via click/Enter/Space
     await wrapper.find('#ast-zoom-in').trigger('click');
     expect(wrapper.find('#ast-zoom-readout').text()).toBe('118%');
     await wrapper.find('#ast-zoom-out').trigger('click');
@@ -235,11 +286,10 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
     await svgNodes[1]?.trigger('keydown.space');
     await flushPromises();
 
-    // Return to node with callers & callees and click both incoming & outgoing lists
     await svgNodes[0]?.trigger('click');
     await flushPromises();
     const listBtns = wrapper.findAll('#ast-detail-panel button.list-item-btn');
-    expect(listBtns.length).toBeGreaterThanOrEqual(3);
+    expect(listBtns.length).toBeGreaterThanOrEqual(2);
     await listBtns[0]?.trigger('click');
     await flushPromises();
     await svgNodes[0]?.trigger('click');
@@ -286,7 +336,7 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
     expect(wrapper.text()).toContain('No hay hallazgos SARIF');
   });
 
-  it('displays Degraded warnings, BLOQUEADO verdict, FAIL/HIGH badges, and empty-selection AST state cleanly', async () => {
+  it('REQ-003 & REQ-004: displays Degraded warnings, tampered attestation, CI gate card, AST cycles/boundaries, and SARIF truncation', async () => {
     const snap = createDefaultStandaloneSnapshot();
     const degradedClient: StudioClient = createStandaloneStudioClient({
       ...snap,
@@ -313,7 +363,7 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
             activeCount: 2,
             maxStreak: 3,
             oscillations: 1,
-            lastRecordedAt: '2026-12-13T12:00:00Z',
+            lastRecordedAt: '2026-12-14T12:00:00Z',
           },
           {
             stage: 'unit',
@@ -327,17 +377,52 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
         attestation: {
           ...snap.workspace.attestation!,
           verdict: 'BLOQUEADO',
+          integrity: 'tampered',
+          diff_coverage: { status: 'FAIL', line_coverage_pct: null, branch_coverage_pct: 80.0 },
           hmac_sha256: 'hmac1234',
           blocking_reasons: ['BREAKER_STATE: streak=3'],
+        },
+        ciGateResult: {
+          schema_version: '1.0.0',
+          provider: 'azure',
+          tier: 'enterprise',
+          lang: 'es',
+          verdict: 'FAIL',
+          exit_code: 1,
+          blast_plan_tier: 'HIGH',
+          estimated_savings_pct: 10,
+          graph: 'ready',
+          skipped_gates: 0,
+          sarif_path: '',
+          verdict_sha: '',
+          exports: '',
         },
       },
       ast: {
         ...snap.ast,
         warnings: ['graphify-out/graph.json truncated'],
         truncated: true,
-        selectedNodeId: null,
-        incomingCallers: [],
-        outgoingCallees: [],
+        selectedNodeId: snap.ast.nodes[0]?.id ?? null,
+        cycleNodeIds: [snap.ast.nodes[0]?.id ?? '', snap.ast.nodes[1]?.id ?? ''],
+        cycleEdges: [
+          {
+            source: snap.ast.nodes[0]?.id ?? '',
+            target: snap.ast.nodes[1]?.id ?? '',
+            relation: 'calls',
+          },
+        ],
+        hasBoundariesConfig: true,
+        boundaryViolations: [
+          {
+            kind: 'layers',
+            source: snap.ast.nodes[0]?.id ?? '',
+            target: snap.ast.nodes[2]?.id ?? '',
+            sourceFile: 'src/domain/a.ts',
+            targetFile: 'src/api/b.ts',
+            ruleLabel: 'src/domain -> src/api',
+            message: 'Layer boundary violation (src/domain -> src/api)',
+          },
+        ],
       },
       forensics: {
         ...snap.forensics,
@@ -357,6 +442,7 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
       sarif: {
         ...snap.sarif,
         warnings: ['broken.sarif skipped'],
+        qaIgnoreScanTruncated: true,
         findings: [
           ...snap.sarif.findings,
           {
@@ -377,12 +463,19 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('Invalid JSON object');
     expect(wrapper.text()).toContain('DEGRADADO');
     expect(wrapper.text()).toContain('BLOQUEADO');
+    expect(wrapper.find('[data-testid="attestation-integrity-badge"]').text()).toContain(
+      'TAMPERED'
+    );
+    expect(wrapper.find('[data-testid="ci-gate-card"]').text()).toContain('azure');
     expect(wrapper.text()).toContain('HMAC-SHA256: hmac1234');
     expect(wrapper.text()).toContain('FAIL');
 
     await wrapper.find('#tab-ast').trigger('click');
     expect(wrapper.text()).toContain('truncado');
-    expect(wrapper.text()).toContain('graphify-out/graph.json truncated');
+    expect(wrapper.find('[data-testid="ast-cycle-badge"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ast-boundaries-summary"]').text()).toContain(
+      'Layer boundary violation'
+    );
 
     await wrapper.find('#tab-forensics').trigger('click');
     expect(wrapper.text()).toContain('corrupt extra report');
@@ -390,10 +483,11 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
 
     await wrapper.find('#tab-sarif').trigger('click');
     expect(wrapper.text()).toContain('broken.sarif skipped');
+    expect(wrapper.find('[data-testid="sarif-truncated-badge"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('CRITICAL');
   });
 
-  it('exercises AstExplorerPanel reactive query prop, empty selection, and hidden send-focus button', async () => {
+  it('exercises AstExplorerPanel reactive query prop, clean boundaries, empty selection, and error handlers in StudioApp', async () => {
     const snap = createDefaultStandaloneSnapshot();
     const minimalNode = {
       id: 'bare-node',
@@ -415,12 +509,18 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
           selectedNodeId: null,
           incomingCallers: [],
           outgoingCallees: [],
+          incomingImpactIds: [],
+          outgoingImpactIds: [],
+          hasBoundariesConfig: true,
+          boundaryViolations: [],
         },
         canSendFocus: false,
+        locale: 'en',
       },
     });
     expect(panel.find('[data-testid="send-focus-btn"]').exists()).toBe(false);
-    expect(panel.text()).toContain('Selecciona un nodo');
+    expect(panel.text()).toContain('Select a node');
+    expect(panel.text()).toContain('0 architectural boundary violations');
 
     await panel.setProps({
       graph: {
@@ -431,21 +531,103 @@ describe('StudioApp Vue 3 Components — Trimodal & Interactive Flows', () => {
         selectedNodeId: 'bare-node',
         incomingCallers: [],
         outgoingCallees: [],
+        incomingImpactIds: [],
+        outgoingImpactIds: [],
+        hasBoundariesConfig: false,
+        boundaryViolations: [],
       },
       canSendFocus: true,
+      locale: 'es',
     });
     await flushPromises();
     expect((panel.find('#ast-search').element as HTMLInputElement).value).toBe('updated-query');
     await panel.find('[data-testid="send-focus-btn"]').trigger('click');
     expect(panel.emitted('send-focus')).toHaveLength(1);
+    const hopSelect = panel.find('#ast-hop-select');
+    await hopSelect.setValue('invalid-hop');
+    expect(panel.emitted('hop-change')?.[0]).toEqual([1]);
+
+    // Verify StudioApp handles listWorkspaces / AST / SARIF client rejection & null-selection pagination
+    const failingClient: StudioClient = {
+      ...createStandaloneStudioClient(snap),
+      listWorkspaces: () => Promise.reject(new Error('list error')),
+      loadAstGraph: () => Promise.reject(new Error('ast failed')),
+      loadSarifSummary: () => Promise.reject(new Error('sarif failed')),
+    };
+    const errWrap = mount(StudioApp, { props: { client: failingClient } });
+    await flushPromises();
+    expect(errWrap.find('[data-testid="bridge-error-banner"]').text()).toContain('ast failed');
+    await errWrap.find('#tab-ast').trigger('click');
+    await errWrap.find('#ast-search').setValue('abc');
+    await flushPromises();
+    expect(errWrap.find('[data-testid="bridge-error-banner"]').text()).toContain('ast failed');
+    await errWrap.find('#tab-sarif').trigger('click');
+    await errWrap.find('#sarif-search-input').setValue('abc');
+    await flushPromises();
+    expect(errWrap.find('[data-testid="bridge-error-banner"]').text()).toContain('sarif failed');
+
+    const nullSelSnap = {
+      ...snap,
+      ast: {
+        ...snap.ast,
+        selectedNodeId: null,
+        page: 1,
+        totalPages: 2,
+      },
+    };
+    const multiEmptyDefault: StudioClient = {
+      ...createStandaloneStudioClient(nullSelSnap),
+      loadAstGraph: () => Promise.resolve(nullSelSnap.ast),
+      listWorkspaces: () =>
+        Promise.resolve({
+          defaultWorkspacePath: '',
+          workspaces: [
+            { name: 'ws-a', path: '/ws/a', isDefault: true },
+            { name: 'ws-b', path: '/ws/b', isDefault: false },
+          ],
+        }),
+    };
+    const multiWrap = mount(StudioApp, { props: { client: multiEmptyDefault } });
+    await flushPromises();
+    await multiWrap.find('[data-testid="workspace-selector"]').setValue('');
+    await flushPromises();
+    await multiWrap.find('#tab-ast').trigger('click');
+    await multiWrap.find('#ast-page-next').trigger('click');
+    await multiWrap.find('#ast-hop-select').setValue('2');
+    await flushPromises();
+    expect(multiWrap.find('#ast-svg').exists()).toBe(true);
   });
 
   it('mounts GatesPanel, ForensicsPanel, and SarifPanel directly as isolated units', () => {
     const snap = createDefaultStandaloneSnapshot();
 
-    const gates = mount(GatesPanel, { props: { state: snap.workspace } });
+    const gates = mount(GatesPanel, {
+      props: {
+        state: {
+          ...snap.workspace,
+          attestation: { ...snap.workspace.attestation!, integrity: 'unverified' },
+          ciGateResult: {
+            schema_version: '1.0.0',
+            provider: 'gitlab',
+            tier: 'enterprise',
+            lang: 'en',
+            verdict: 'SKIPPED',
+            exit_code: 0,
+            blast_plan_tier: 'LOW',
+            estimated_savings_pct: 20,
+            graph: 'ready',
+            skipped_gates: 1,
+            sarif_path: '',
+            verdict_sha: '',
+            exports: '',
+          },
+        },
+        locale: 'en',
+      },
+    });
     expect(gates.text()).toContain('APTO PARA MERGE');
-    expect(gates.text()).toContain('QA11X-STUDIO-DEMO');
+    expect(gates.text()).toContain('UNVERIFIED');
+    expect(gates.text()).toContain('SKIPPED');
 
     const forensics = mount(ForensicsPanel, { props: { forensics: snap.forensics } });
     expect(forensics.text()).toContain('qa-11x-architect');

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tecno-consultores/qa-11x-ui",
+  "title": "QA-11X Studio (Read-Only MCP App)",
+  "description": "Strictly read-only SEP-1865 single-file MCP App visual studio for QA-11X Gates, AST, Forensics & SARIF.",
+  "version": "0.3.0",
+  "websiteUrl": "https://qa-11x.tecnoconsultores.net/",
+  "repository": {
+    "url": "https://github.com/tecno-consultores/qa-11x-ui",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@sinfallas/qa-11x-ui",
+      "version": "0.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "QA11X_WORKSPACE_ROOTS",
+          "description": "Optional PATH-delimiter separated list of allowed read-only workspace root paths (SEC-PATH-01).",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/path/to/workspace"
+        }
+      ]
+    }
+  ]
+}

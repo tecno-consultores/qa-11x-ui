@@ -23,10 +23,19 @@ import {
   resolveContainedFile,
 } from '../security.js';
 
+const FORENSICS_CASE_REL = '.agents/.cache/forensics/case.json';
+const FORENSICS_CACHE_DIR = '.agents/.cache/forensics';
 const ARTIFACTS_REL_DIR = '.agents/artifacts';
+const EXCLUDED_ARTIFACTS = new Set(['pr_verdict_attestation.json', 'ci_gate_result.json']);
 const MAX_FORENSIC_FINDINGS = 500;
 const VALID_DIMENSIONS = new Set<string>(FORENSIC_DIMENSIONS);
 const VALID_SEVERITIES = new Set<string>(['INFO', 'MEDIUM', 'HIGH']);
+
+interface UnwrappedReport {
+  readonly report: Record<string, unknown>;
+  readonly schemaVersion: string | null;
+  readonly redactLevel: string | null;
+}
 
 function emptyDimensionsSummary(): Record<ForensicDimension, number> {
   return {
@@ -53,6 +62,8 @@ function buildEmptyForensics(
     mode,
     warnings,
     sourceFile,
+    schemaVersion: null,
+    redactLevel: null,
     transcriptPath: null,
     skillTimeline: [],
     tokenAndTurnStats: emptyTokenStats(),
@@ -63,40 +74,63 @@ function buildEmptyForensics(
   };
 }
 
-function scoreCandidateFilename(fileName: string): number {
+function scoreCandidateFilename(fileName: string, dirPriority: number): number {
   const lower = fileName.toLowerCase();
-  if (lower.includes('diagnose') || lower.includes('forensic')) {
-    return 2;
+  if (lower === 'case.json') {
+    return dirPriority + 4;
   }
-  return lower.includes('session') ? 1 : 0;
+  if (lower.includes('diagnose') || lower.includes('forensic')) {
+    return dirPriority + 2;
+  }
+  return dirPriority + (lower.includes('session') ? 1 : 0);
 }
 
-function listArtifactJsonCandidates(workspaceRoot: string): string[] {
-  let artifactsAbs: string;
+function isEligibleJsonEntry(entry: fs.Dirent): boolean {
+  return (
+    entry.isFile() &&
+    !entry.isSymbolicLink() &&
+    entry.name.endsWith('.json') &&
+    !EXCLUDED_ARTIFACTS.has(entry.name)
+  );
+}
+
+interface CandidateMeta {
+  readonly rel: string;
+  readonly score: number;
+  readonly mtime: number;
+}
+
+function collectDirCandidates(
+  workspaceRoot: string,
+  relDir: string,
+  dirPriority: number
+): CandidateMeta[] {
+  let dirAbs: string;
   try {
-    artifactsAbs = resolveContainedFile(workspaceRoot, ARTIFACTS_REL_DIR);
+    dirAbs = resolveContainedFile(workspaceRoot, relDir);
   } catch {
     return [];
   }
-  if (!fs.existsSync(artifactsAbs) || !fs.statSync(artifactsAbs).isDirectory()) {
+  if (!fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
     return [];
   }
-  const jsonFiles = fs
-    .readdirSync(artifactsAbs, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        !entry.isSymbolicLink() &&
-        entry.name.endsWith('.json') &&
-        entry.name !== 'pr_verdict_attestation.json'
-    )
+  return fs
+    .readdirSync(dirAbs, { withFileTypes: true })
+    .filter(isEligibleJsonEntry)
     .map((entry) => ({
-      rel: `${ARTIFACTS_REL_DIR}/${entry.name}`,
-      score: scoreCandidateFilename(entry.name),
-      mtime: fs.statSync(path.join(artifactsAbs, entry.name)).mtimeMs,
+      rel: `${relDir}/${entry.name}`,
+      score: scoreCandidateFilename(entry.name, dirPriority),
+      mtime: fs.statSync(path.join(dirAbs, entry.name)).mtimeMs,
     }));
-  jsonFiles.sort((a, b) => b.score - a.score || b.mtime - a.mtime || a.rel.localeCompare(b.rel));
-  return jsonFiles.map((item) => item.rel);
+}
+
+function listForensicsCandidates(workspaceRoot: string): string[] {
+  const all = [
+    ...collectDirCandidates(workspaceRoot, FORENSICS_CACHE_DIR, 10),
+    ...collectDirCandidates(workspaceRoot, ARTIFACTS_REL_DIR, 0),
+  ];
+  all.sort((a, b) => b.score - a.score || b.mtime - a.mtime || a.rel.localeCompare(b.rel));
+  return all.map((item) => item.rel);
 }
 
 function isDiagnosisReportObject(value: unknown): value is Record<string, unknown> {
@@ -104,6 +138,29 @@ function isDiagnosisReportObject(value: unknown): value is Record<string, unknow
     return false;
   }
   return isPlainRecord(value.token_and_turn_stats) || Array.isArray(value.findings);
+}
+
+function extractEnvelopeMetadata(raw: Record<string, unknown>): {
+  readonly schemaVersion: string | null;
+  readonly redactLevel: string | null;
+} {
+  return {
+    schemaVersion: readStringField(raw, 'schema_version', '') || null,
+    redactLevel: readStringField(raw, 'redact', '') || null,
+  };
+}
+
+function unwrapDiagnosisPayload(raw: unknown): UnwrappedReport | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  if (isDiagnosisReportObject(raw.report)) {
+    const meta = extractEnvelopeMetadata(raw);
+    return { report: raw.report, schemaVersion: meta.schemaVersion, redactLevel: meta.redactLevel };
+  }
+  return isDiagnosisReportObject(raw)
+    ? { report: raw, schemaVersion: null, redactLevel: null }
+    : null;
 }
 
 function parseTopTools(raw: unknown): Array<{ readonly tool: string; readonly count: number }> {
@@ -207,45 +264,62 @@ function buildDimensionsSummary(
 function buildLoadedForensics(
   workspaceRoot: string,
   sourceRel: string,
-  rawObj: Record<string, unknown>
+  unwrapped: UnwrappedReport
 ): SessionForensicsPayload {
-  const allFindings = parseFindings(rawObj.findings);
+  const { report, schemaVersion, redactLevel } = unwrapped;
+  const allFindings = parseFindings(report.findings);
   return {
     workspaceName: redactSensitiveText(path.basename(workspaceRoot) || 'workspace'),
     mode: 'nominal',
     warnings: [],
     sourceFile: redactSensitiveText(sourceRel),
-    transcriptPath: readStringField(rawObj, 'transcript_path', '') || null,
-    skillTimeline: parseSkillTimeline(rawObj.skill_timeline),
-    tokenAndTurnStats: parseTokenStats(rawObj.token_and_turn_stats),
-    dimensionsSummary: buildDimensionsSummary(rawObj.dimensions_summary, allFindings),
+    schemaVersion,
+    redactLevel,
+    transcriptPath: readStringField(report, 'transcript_path', '') || null,
+    skillTimeline: parseSkillTimeline(report.skill_timeline),
+    tokenAndTurnStats: parseTokenStats(report.token_and_turn_stats),
+    dimensionsSummary: buildDimensionsSummary(report.dimensions_summary, allFindings),
     findings: allFindings.slice(0, MAX_FORENSIC_FINDINGS),
     totalFindings: allFindings.length,
     truncated: allFindings.length > MAX_FORENSIC_FINDINGS,
   };
 }
 
+function parseExplicitForensicsContent(
+  workspaceRoot: string,
+  reportPath: string,
+  content: string
+): SessionForensicsPayload {
+  const safeRel = redactSensitiveText(reportPath);
+  const parsed = parseJsonSafe(content);
+  if (!parsed.ok) {
+    return buildEmptyForensics(
+      workspaceRoot,
+      'degraded',
+      [`${safeRel}: ${parsed.message}`],
+      safeRel
+    );
+  }
+  const unwrapped = unwrapDiagnosisPayload(parsed.value);
+  if (!unwrapped) {
+    return buildEmptyForensics(
+      workspaceRoot,
+      'degraded',
+      [`${safeRel}: Invalid diagnose-session JSON report.`],
+      safeRel
+    );
+  }
+  return buildLoadedForensics(workspaceRoot, reportPath, unwrapped);
+}
+
 function loadExplicitReport(workspaceRoot: string, reportPath: string): SessionForensicsPayload {
   const readRes = readContainedTextFile(workspaceRoot, reportPath);
   if (!readRes.ok) {
     const mode: WorkspaceMode = readRes.reason === 'missing' ? 'virgin' : 'degraded';
-    return buildEmptyForensics(
-      workspaceRoot,
-      mode,
-      [`${redactSensitiveText(reportPath)}: ${readRes.message}`],
-      redactSensitiveText(reportPath)
-    );
+    const safeRel = redactSensitiveText(reportPath);
+    return buildEmptyForensics(workspaceRoot, mode, [`${safeRel}: ${readRes.message}`], safeRel);
   }
-  const parsed = parseJsonSafe(readRes.content);
-  if (!parsed.ok || !isDiagnosisReportObject(parsed.value)) {
-    return buildEmptyForensics(
-      workspaceRoot,
-      'degraded',
-      [`${redactSensitiveText(reportPath)}: Invalid diagnose-session JSON report.`],
-      redactSensitiveText(reportPath)
-    );
-  }
-  return buildLoadedForensics(workspaceRoot, reportPath, parsed.value);
+  return parseExplicitForensicsContent(workspaceRoot, reportPath, readRes.content);
 }
 
 function tryLoadCandidateReport(
@@ -260,17 +334,17 @@ function tryLoadCandidateReport(
   }
   const parsed = parseJsonSafe(res.content);
   if (!parsed.ok) {
-    warnings.push(`${rel}: Invalid JSON syntax.`);
+    warnings.push(`${rel}: ${parsed.message}`);
     return null;
   }
-  return isDiagnosisReportObject(parsed.value)
-    ? buildLoadedForensics(workspaceRoot, rel, parsed.value)
-    : null;
+  const unwrapped = unwrapDiagnosisPayload(parsed.value);
+  return unwrapped ? buildLoadedForensics(workspaceRoot, rel, unwrapped) : null;
 }
 
 function discoverWorkspaceForensics(workspaceRoot: string): SessionForensicsPayload {
   const warnings: string[] = [];
-  for (const rel of listArtifactJsonCandidates(workspaceRoot)) {
+  const candidates = listForensicsCandidates(workspaceRoot);
+  for (const rel of candidates) {
     const loaded = tryLoadCandidateReport(workspaceRoot, rel, warnings);
     if (loaded) {
       return loaded;
@@ -289,3 +363,5 @@ export function loadSessionForensics(
   }
   return discoverWorkspaceForensics(workspaceRoot);
 }
+
+export const DEFAULT_FORENSICS_CASE_REL = FORENSICS_CASE_REL;

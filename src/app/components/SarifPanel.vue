@@ -1,21 +1,25 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores) -->
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   SARIF_SEVERITIES,
   type SarifSeverity,
   type SarifSummaryPayload,
+  type StudioLocale,
 } from '../../shared/contracts.js';
+import { getStudioMessages } from '../i18n/messages.js';
 
 const props = defineProps<{
   sarif: SarifSummaryPayload;
+  locale?: StudioLocale;
 }>();
 
 const emit = defineEmits<{
   (e: 'filter', payload: { severity?: SarifSeverity; query: string; page: number }): void;
 }>();
 
+const msg = computed(() => getStudioMessages(props.locale ?? 'es'));
 const selectedSeverity = ref<string>('ALL');
 const searchQuery = ref<string>('');
 
@@ -59,9 +63,9 @@ function severitySymbol(sev: SarifSeverity): string {
 </script>
 
 <template>
-  <section class="panel-stack" aria-label="SARIF e Higiene de Gobernanza">
+  <section class="panel-stack" :aria-label="msg.sarifSectionAria">
     <div v-if="sarif.warnings.length > 0" class="alert-banner" role="alert">
-      <strong>▲ Advertencias SARIF:</strong>
+      <strong>{{ msg.sarifWarningsTitle }}</strong>
       <ul>
         <li v-for="(warn, idx) in sarif.warnings" :key="idx">{{ warn }}</li>
       </ul>
@@ -85,66 +89,71 @@ function severitySymbol(sev: SarifSeverity): string {
         <div class="kpi-value">{{ sarif.severityCounts.LOW }}</div>
       </article>
       <article class="card">
-        <div class="kpi-label">Supresiones / qa-11x-ignore</div>
+        <div class="kpi-label">{{ msg.sarifIgnoreCard }}</div>
         <div class="kpi-value">{{ sarif.qaIgnoreCount }}</div>
-        <div class="kpi-meta">SARIF suprimidos: {{ sarif.suppressionsCount }}</div>
+        <div class="kpi-meta">
+          {{ msg.sarifSuppressedMeta }}: {{ sarif.suppressionsCount }}
+          <span
+            v-if="sarif.qaIgnoreScanTruncated"
+            class="badge badge-warning"
+            data-testid="sarif-truncated-badge"
+          >
+            {{ msg.sarifTruncatedBadge }}
+          </span>
+        </div>
       </article>
     </div>
 
     <div v-if="sarif.mode === 'virgin' && sarif.filesScanned.length === 0" class="empty-state">
-      <h2>Sin artefactos SARIF en el workspace</h2>
-      <p>
-        Ejecuta el escaneo estático QA-11X para emitir reportes <code>.sarif</code> en
-        <code>.agents/artifacts/</code> o <code>.agents/.cache/sarif/</code>.
-      </p>
+      <h2>{{ msg.sarifVirginTitle }}</h2>
+      <p>{{ msg.sarifVirginDesc }}</p>
       <code class="cmd-box">make audit</code>
     </div>
 
     <article v-else class="card panel-stack">
       <div class="toolbar">
         <label class="field-label" for="sarif-severity-filter">
-          Severidad
+          {{ msg.forensicsSeverity }}
           <select
             id="sarif-severity-filter"
             :value="selectedSeverity"
             class="select-control"
             @change="onSeverityChange"
           >
-            <option value="ALL">Todas</option>
+            <option value="ALL">{{ msg.allOption }}</option>
             <option v-for="sev in SARIF_SEVERITIES" :key="sev" :value="sev">{{ sev }}</option>
           </select>
         </label>
 
         <label class="field-label" for="sarif-search-input">
-          Filtrar regla o archivo
+          {{ msg.sarifFilterLabel }}
           <input
             id="sarif-search-input"
             :value="searchQuery"
             type="search"
             class="input-control"
-            placeholder="Ej. SEC-PATH-01, security.ts..."
+            :placeholder="msg.sarifFilterPlaceholder"
             @input="onQueryInput"
           />
         </label>
 
         <span class="kpi-meta num">
-          {{ sarif.filesScanned.length }} archivo(s) SARIF · {{ sarif.totalFindings }} hallazgo(s)
+          {{ sarif.filesScanned.length }} {{ msg.sarifFilesUnit }} · {{ sarif.totalFindings }}
+          {{ msg.sarifFindingsUnit }}
         </span>
       </div>
 
-      <p v-if="sarif.findings.length === 0" class="kpi-meta">
-        No hay hallazgos SARIF que coincidan con el filtro activo.
-      </p>
-      <div v-else class="table-scroll">
-        <table class="data-table" aria-label="Hallazgos SARIF">
+      <p v-if="sarif.findings.length === 0" class="kpi-meta">{{ msg.sarifNoMatches }}</p>
+      <div v-else class="table-scroll" tabindex="0">
+        <table class="data-table" :aria-label="msg.sarifSectionAria">
           <thead>
             <tr>
-              <th scope="col">Severidad</th>
-              <th scope="col">Regla</th>
-              <th scope="col">Motor</th>
-              <th scope="col">Ubicación</th>
-              <th scope="col">Mensaje</th>
-              <th scope="col">Estado</th>
+              <th scope="col">{{ msg.forensicsSeverity }}</th>
+              <th scope="col">{{ msg.sarifRuleCol }}</th>
+              <th scope="col">{{ msg.sarifEngineCol }}</th>
+              <th scope="col">{{ msg.sarifLocationCol }}</th>
+              <th scope="col">{{ msg.sarifMessageCol }}</th>
+              <th scope="col">{{ msg.colStatus }}</th>
             </tr>
           </thead>
           <tbody>
@@ -163,7 +172,7 @@ function severitySymbol(sev: SarifSeverity): string {
               <td>{{ item.message }}</td>
               <td>
                 <span class="badge" :class="item.suppressed ? 'badge-warning' : 'badge-success'">
-                  {{ item.suppressed ? '▲ SUPRIMIDO' : '● ACTIVO' }}
+                  {{ item.suppressed ? msg.sarifSuppressedTag : msg.sarifActiveTag }}
                 </span>
               </td>
             </tr>
@@ -172,10 +181,12 @@ function severitySymbol(sev: SarifSeverity): string {
       </div>
 
       <div class="pagination-bar">
-        <span class="num">Página {{ sarif.page }} de {{ sarif.totalPages }}</span>
+        <span class="num">
+          {{ msg.astPageLabel }} {{ sarif.page }} {{ msg.pageOfWord }} {{ sarif.totalPages }}
+        </span>
         <div class="toolbar">
           <button type="button" class="btn" :disabled="sarif.page <= 1" @click="goPrevPage">
-            Anterior
+            {{ msg.prevBtn }}
           </button>
           <button
             type="button"
@@ -183,7 +194,7 @@ function severitySymbol(sev: SarifSeverity): string {
             :disabled="sarif.page >= sarif.totalPages"
             @click="goNextPage"
           >
-            Siguiente
+            {{ msg.nextBtn }}
           </button>
         </div>
       </div>

@@ -24,11 +24,34 @@ services:
       PNPM_HOME: /tmp/pnpm
       pnpm_config_store_dir: /tmp/.pnpm-store
       pnpm_config_manage_package_manager_versions: "false"
+      pnpm_config_verify_deps_before_run: "false"
       QA_OFFLINE: "1"
     volumes:
       - .:/app
     working_dir: /app
     command: ["bash", "-c", "pnpm run lint && pnpm run typecheck && pnpm run test:unit"]
+
+  qa-bash:
+    image: sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
+    hostname: qa11x_ui_bash
+    pull_policy: if_not_present
+    network_mode: none
+    restart: "no"
+    mem_limit: 1g
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: "${TZ:-UTC}"
+      HOME: /tmp
+    volumes:
+      - .:/app
+    working_dir: /app
+    command: ["bash", "-c", "shellcheck -x scripts/*.sh"]
 
   qa-e2e:
     image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5

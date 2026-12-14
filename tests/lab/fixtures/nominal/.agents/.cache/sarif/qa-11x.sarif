@@ -1,0 +1,81 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "qa-11x-static",
+          "version": "3.20.1",
+          "rules": [
+            {
+              "id": "SEC-R6-OVERRIDE",
+              "properties": { "severity": "LOW", "security-severity": "9.8" }
+            },
+            {
+              "id": "SEC-R6-INFO",
+              "properties": { "severity": "INFO" }
+            },
+            {
+              "id": "SEC-R6-SUPPRESSED",
+              "defaultConfiguration": { "level": "warning" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SEC-R6-OVERRIDE",
+          "level": "error",
+          "properties": { "severity": "MEDIUM", "security-severity": "9.8" },
+          "message": { "text": "R6 precedence: result.properties.severity MEDIUM beats security-severity 9.8" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/server/security.ts" },
+                "region": { "startLine": 42 }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "8b1a688fe886e7b5bf4232f8f9d90bd44035b4360ed3e8dac15f6ac4ed8df450"
+          }
+        },
+        {
+          "ruleId": "SEC-R6-INFO",
+          "level": "note",
+          "message": { "text": "R6 maps INFO severity cleanly to LOW" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/server/readers/sarifReader.ts" },
+                "region": { "startLine": 18 }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "2f9eae5ad5369e55c2f1c390e151e0354649d02cbdbbb747a0820ed919d57416"
+          }
+        },
+        {
+          "ruleId": "SEC-R6-SUPPRESSED",
+          "level": "warning",
+          "message": { "text": "Accepted suppression counted in inventory" },
+          "suppressions": [
+            { "kind": "inSource", "status": "accepted", "justification": "qa-11x-ignore: verified fixture" }
+          ],
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/server/studioServer.ts" },
+                "region": { "startLine": 77 }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "f9828d88c1adfa047be409ac2a414b2e2bccd91d9f8aaaf9f454d15470191ee0"
+          }
+        }
+      ]
+    }
+  ]
+}

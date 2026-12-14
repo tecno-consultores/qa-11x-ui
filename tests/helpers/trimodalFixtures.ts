@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { canonicalizeJsonExcludingKeys } from '../../src/server/jsonStrict.js';
 
 export interface TempWorkspaceHandle {
   readonly dir: string;
@@ -15,6 +17,29 @@ function writeFileEnsure(baseDir: string, relPath: string, content: string): voi
   const full = path.join(baseDir, relPath);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content, 'utf8');
+}
+
+export function sealAttestationJson(
+  corePayload: Record<string, unknown>,
+  hmacKey?: string
+): string {
+  const rawCore = JSON.stringify(corePayload);
+  const canonical = canonicalizeJsonExcludingKeys(rawCore, ['attestation_sha256', 'hmac_sha256']);
+  if (!canonical) {
+    throw new Error('Unable to canonicalize fixture attestation payload.');
+  }
+  const attestationSha = crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+  const sealed: Record<string, unknown> = {
+    ...corePayload,
+    attestation_sha256: attestationSha,
+  };
+  if (hmacKey) {
+    sealed.hmac_sha256 = crypto
+      .createHmac('sha256', hmacKey)
+      .update(canonical, 'utf8')
+      .digest('hex');
+  }
+  return JSON.stringify(sealed);
 }
 
 export function createTempWorkspaces(): TempWorkspaceHandle {
@@ -51,7 +76,7 @@ export function populateNominalWorkspace(dir: string): void {
     JSON.stringify({
       schema_version: '1.0',
       status: 'IN_PROGRESS',
-      updated_at: '2026-12-13T10:00:00Z',
+      updated_at: '2026-12-14T10:00:00Z',
       git_available: true,
       branch: 'main',
       base_sha: 'abc1234',
@@ -64,7 +89,7 @@ export function populateNominalWorkspace(dir: string): void {
       last_script_run: {
         cmd: 'make qa-unit',
         exit_code: 0,
-        timestamp: '2026-12-13T09:59:00Z',
+        timestamp: '2026-12-14T09:59:00Z',
         summary_1line: '[PASS] 100% unit tests passed',
       },
     })
@@ -79,10 +104,10 @@ export function populateNominalWorkspace(dir: string): void {
       version: 2,
       sessions: {
         'main:abc1234': {
-          updated_at: '2026-12-13T10:00:00Z',
+          updated_at: '2026-12-14T10:00:00Z',
           stage_runs: {
-            lint: [{ recorded_at: '2026-12-13T09:55:00Z', fingerprints: [] }],
-            unit: [{ recorded_at: '2026-12-13T09:58:00Z', fingerprints: [] }],
+            lint: [{ recorded_at: '2026-12-14T09:55:00Z', fingerprints: [] }],
+            unit: [{ recorded_at: '2026-12-14T09:58:00Z', fingerprints: [] }],
           },
           streaks: { lint: 0, unit: 0 },
           oscillations: { lint: 0, unit: 0 },
@@ -94,20 +119,42 @@ export function populateNominalWorkspace(dir: string): void {
   writeFileEnsure(
     dir,
     '.agents/artifacts/pr_verdict_attestation.json',
-    JSON.stringify({
+    sealAttestationJson({
       schema_version: 1,
-      generated_at_utc: '2026-12-13T10:01:00Z',
+      generated_at_utc: '2026-12-14T10:01:00Z',
       git_head_sha: 'abc123456789',
-      git_tree_sha: '987654321abc',
+      git_tree_sha: '987654321abc987654321abc987654321abc9876',
       worktree_clean: true,
+      manifest_sha256: null,
       verdict: 'APTO PARA MERGE',
       risk_level: 'BAJO',
+      changed_files: ['src/server/security.ts'],
+      ast_dependents: [],
+      qa_evidence_stages: ['lint', 'unit'],
       diff_coverage: { status: 'PASS', line_coverage_pct: 98.5, branch_coverage_pct: 96.0 },
       release_gate: { decision: 'GO', scope: 'full' },
       breaker_health: { blocked: false, max_streak: 0, total_oscillations: 0 },
       blocking_reasons: [],
-      attestation_sha256: 'deadbeef1234567890',
-      hmac_sha256: 'cafebabe0987654321',
+    })
+  );
+
+  writeFileEnsure(
+    dir,
+    '.agents/artifacts/ci_gate_result.json',
+    JSON.stringify({
+      schema_version: '1.0.0',
+      provider: 'gitlab',
+      tier: 'enterprise',
+      lang: 'auto',
+      blast_plan_tier: 'LOW',
+      estimated_savings_pct: 35,
+      graph: 'ready',
+      skipped_gates: 0,
+      sarif_path: '.agents/.cache/sarif/semgrep.sarif',
+      verdict_sha: 'aabbccddeeff',
+      exports: '.agents/artifacts/sarif-summary.md',
+      verdict: 'PASS',
+      exit_code: 0,
     })
   );
 
@@ -150,42 +197,46 @@ export function populateNominalWorkspace(dir: string): void {
 
   writeFileEnsure(
     dir,
-    '.agents/artifacts/diagnose-session-2026.json',
+    '.agents/.cache/forensics/case.json',
     JSON.stringify({
-      transcript_path: 'session.jsonl',
-      skill_timeline: [{ skill: 'qa-11x-architect', citation: 'session.jsonl:2' }],
-      token_and_turn_stats: {
-        total_events: 24,
-        tool_calls: 9,
-        approx_tokens: 4100,
-        top_tools: [
-          { tool: 'read_file', count: 5 },
-          { tool: 'run_ephemeral_qa', count: 4 },
+      schema_version: '1.0.0',
+      redact: 'evidence',
+      report: {
+        transcript_path: 'session.jsonl',
+        skill_timeline: [{ skill: 'qa-11x-architect', citation: 'session.jsonl:2' }],
+        token_and_turn_stats: {
+          total_events: 24,
+          tool_calls: 9,
+          approx_tokens: 4100,
+          top_tools: [
+            { tool: 'read_file', count: 5 },
+            { tool: 'run_ephemeral_qa', count: 4 },
+          ],
+        },
+        dimensions_summary: {
+          skill_timeline: 1,
+          rule_zero_violations: 0,
+          repeated_work: 1,
+          token_and_turn_stats: 1,
+          plan_and_evidence_gaps: 0,
+        },
+        findings: [
+          {
+            dimension: 'skill_timeline',
+            severity: 'INFO',
+            citation: 'session.jsonl:2',
+            lineNumber: 2,
+            message: "Skill 'qa-11x-architect' loaded.",
+          },
+          {
+            dimension: 'repeated_work',
+            severity: 'MEDIUM',
+            citation: 'session.jsonl:15',
+            lineNumber: 15,
+            message: 'Redundant read of src/server/security.ts',
+          },
         ],
       },
-      dimensions_summary: {
-        skill_timeline: 1,
-        rule_zero_violations: 0,
-        repeated_work: 1,
-        token_and_turn_stats: 1,
-        plan_and_evidence_gaps: 0,
-      },
-      findings: [
-        {
-          dimension: 'skill_timeline',
-          severity: 'INFO',
-          citation: 'session.jsonl:2',
-          lineNumber: 2,
-          message: "Skill 'qa-11x-architect' loaded.",
-        },
-        {
-          dimension: 'repeated_work',
-          severity: 'MEDIUM',
-          citation: 'session.jsonl:15',
-          lineNumber: 15,
-          message: 'Redundant read of src/server/security.ts',
-        },
-      ],
     })
   );
 
@@ -268,8 +319,8 @@ export function populateDegradedWorkspace(dir: string, outsideDir: string): void
       version: 2,
       sessions: {
         'main:dead111': {
-          updated_at: '2026-12-13T10:00:00Z',
-          runs: [{ recorded_at: '2026-12-13T10:00:00Z', fingerprints: ['fp-1'] }],
+          updated_at: '2026-12-14T10:00:00Z',
+          runs: [{ recorded_at: '2026-12-14T10:00:00Z', fingerprints: ['fp-1'] }],
           streaks: { qa: 3 },
           oscillations: { qa: 1 },
         },

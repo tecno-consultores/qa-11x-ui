@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "tier": "standard",
+  "tier": "enterprise",
   "tierConfirmedByUser": true,
   "lang": "auto",
   "stacks": [
@@ -9,6 +9,7 @@
   ],
   "governanceDocs": {
     "CHANGELOG.md": "enabled",
+    "ROADMAP.md": "enabled",
     "TESTING.md": "enabled",
     "SECURITY.md": "enabled"
   },

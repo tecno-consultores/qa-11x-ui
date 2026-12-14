@@ -29,6 +29,7 @@ const mockState = vi.hoisted((): MockBridgeState => ({
   toolResponses: null,
   hostContext: {
     theme: 'light',
+    locale: 'en-US',
     styles: { variables: { '--color-background-primary': '#ffffff' } },
   },
   capabilities: {
@@ -115,18 +116,20 @@ afterEach(() => {
   mockState.applyHostStyleVariables.mockClear();
   mockState.hostContext = {
     theme: 'light',
+    locale: 'en-US',
     styles: { variables: { '--color-background-primary': '#ffffff' } },
   };
   mockState.capabilities = { updateModelContext: true, message: true };
 });
 
-describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback', () => {
-  it('registers handlers before connect(), applies host context, routes all 4 app_* tools, and gates capabilities', async () => {
+describe('studioBridge.ts — REQ-002, REQ-003, REQ-004 SEP-1865 MCP lifecycle, isError diagnostics & locale', () => {
+  it('REQ-003 & REQ-004: registers handlers before connect(), applies host theme+locale, routes all 5 app_* tools & propagates redacted isError', async () => {
     simulateIframe(true);
     const onHostTheme = vi.fn();
+    const onHostLocale = vi.fn();
     const onOpenContext = vi.fn();
 
-    const client = await connectStudioClient({ onHostTheme, onOpenContext });
+    const client = await connectStudioClient({ onHostTheme, onHostLocale, onOpenContext });
     expect(client.runtimeMode).toBe('mcp');
     expect(mockState.callOrder).toEqual(['handlers_registered_before_connect']);
     expect(mockState.applyDocumentTheme).toHaveBeenCalledWith('light');
@@ -134,6 +137,7 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
       '--color-background-primary': '#ffffff',
     });
     expect(onHostTheme).toHaveBeenCalledWith('light');
+    expect(onHostLocale).toHaveBeenCalledWith('en');
 
     // Trigger host callbacks
     mockState.lastApp?.ontoolinput?.({
@@ -145,16 +149,21 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
     mockState.lastApp?.ontoolinput?.({ arguments: { initial_tab: 'invalid' } });
     mockState.lastApp?.ontoolresult?.({ structuredContent: { initialTab: 'sarif' } });
     mockState.lastApp?.ontoolresult?.({ structuredContent: undefined });
-    mockState.lastApp?.onhostcontextchanged?.({ theme: 'dark', styles: {} });
+    mockState.lastApp?.onhostcontextchanged?.({ theme: 'dark', locale: 'es-ES', styles: {} });
     expect(onHostTheme).toHaveBeenCalledWith('dark');
+    expect(onHostLocale).toHaveBeenCalledWith('es');
 
-    // Route all 4 app-only tools
+    // Route all 5 app-only tools (incl. app_list_workspaces + AST pagination/hop_depth)
+    await client.listWorkspaces();
     await client.loadWorkspaceState('/repo/a');
     await client.loadAstGraph({
       workspacePath: '/repo/a',
       query: 'main',
       selectedNodeId: 'n1',
       maxNodes: 20,
+      page: 2,
+      pageSize: 20,
+      hopDepth: 3,
     });
     await client.loadSessionForensics('/repo/a', '.agents/artifacts/diag.json');
     await client.loadSarifSummary({
@@ -165,25 +174,42 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
       pageSize: 10,
     });
     await client.loadSarifSummary();
-    expect(mockState.lastApp?.callServerTool).toHaveBeenCalledTimes(5);
+    expect(mockState.lastApp?.callServerTool).toHaveBeenCalledTimes(6);
 
-    // Capability mode 1: updateModelContext
+    // Capability modes
     expect(client.canSendFocusToChat()).toBe(true);
     expect(await client.sendFocusToChat('focus text', 'symA')).toContain('adjuntado');
     expect(mockState.lastApp?.updateModelContext).toHaveBeenCalledTimes(1);
 
-    // Capability mode 2: message only
     mockState.capabilities = { updateModelContext: false, message: true };
     expect(client.canSendFocusToChat()).toBe(true);
     expect(await client.sendFocusToChat('focus text', 'symB')).toContain('enviado');
     expect(mockState.lastApp?.sendMessage).toHaveBeenCalledTimes(1);
 
-    // Capability mode 3: global view without conversation
     mockState.capabilities = { updateModelContext: false, message: false };
     expect(client.canSendFocusToChat()).toBe(false);
     expect(await client.sendFocusToChat('focus text', 'symC')).toContain('no dispone');
 
-    // Missing structuredContent throws clean error
+    // REQ-003: isError:true propagates redacted error message (never leaking raw Bearer/ghp tokens)
+    mockState.lastApp?.callServerTool.mockResolvedValueOnce({
+      isError: true,
+      content: [
+        { type: 'text', text: 'SEC-PATH-01 denied Bearer superSecret123456789' },
+        { type: 'image' },
+      ],
+    });
+    await expect(client.loadWorkspaceState()).rejects.toThrow(
+      'SEC-PATH-01 denied Bearer [REDACTED_SECRET]'
+    );
+
+    // isError:true with empty content falls back cleanly
+    mockState.lastApp?.callServerTool.mockResolvedValueOnce({ isError: true, content: 'invalid' });
+    await expect(client.loadWorkspaceState()).rejects.toThrow('isError=true');
+
+    // Non-object or missing structuredContent throws clean error
+    mockState.lastApp?.callServerTool.mockResolvedValueOnce(null);
+    await expect(client.loadWorkspaceState()).rejects.toThrow('structuredContent');
+
     mockState.lastApp?.callServerTool.mockResolvedValueOnce({ content: [] });
     await expect(client.loadWorkspaceState()).rejects.toThrow('structuredContent');
   });
@@ -204,23 +230,37 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
     expect(clientNoCtx.runtimeMode).toBe('mcp');
   });
 
-  it('respects window.__QA11X_STANDALONE_SNAPSHOT__ and handles standalone edge filters', async () => {
+  it('respects window.__QA11X_STANDALONE_SNAPSHOT__ and handles standalone N-hop & pagination filters', async () => {
     simulateIframe(true);
     const snap = createDefaultStandaloneSnapshot();
     window.__QA11X_STANDALONE_SNAPSHOT__ = snap;
 
+    const snapWrap = mount(StudioApp);
+    await flushPromises();
+    expect(snapWrap.find('#panel-gates').exists()).toBe(true);
+
     const client = await connectStudioClient({ onHostTheme: vi.fn(), onOpenContext: vi.fn() });
     expect(client.runtimeMode).toBe('standalone');
+    const wsList = await client.listWorkspaces();
+    expect(wsList.workspaces).toHaveLength(1);
 
     const emptyAst = await client.loadAstGraph({ query: 'nonexistent-xyz' });
     expect(emptyAst.nodes).toEqual([]);
     expect(emptyAst.selectedNodeId).toBeNull();
     expect(emptyAst.incomingCallers).toEqual([]);
 
-    const selectedAst = await client.loadAstGraph({
-      selectedNodeId: snap.ast.nodes[2]?.id,
+    const twoHopAst = await client.loadAstGraph({
+      selectedNodeId: snap.ast.nodes[0]?.id,
+      hopDepth: 2,
+      page: 1,
+      pageSize: 3,
     });
-    expect(selectedAst.selectedNodeId).toBe(snap.ast.nodes[2]?.id);
+    expect(twoHopAst.hopDepth).toBe(2);
+    expect(twoHopAst.totalPages).toBe(2);
+    expect(twoHopAst.outgoingImpactIds).toContain('fn:security:isPathContained');
+
+    const nanHopAst = await client.loadAstGraph({ hopDepth: Number.NaN });
+    expect(nanHopAst.hopDepth).toBe(1);
 
     const standaloneDirect = createStandaloneStudioClient(snap);
     const pagedSarif = await standaloneDirect.loadSarifSummary({ page: 2, pageSize: 2 });
@@ -228,10 +268,17 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
     expect(pagedSarif.findings).toHaveLength(2);
   });
 
-  it('wires StudioApp host theme and open context callbacks when mounted inside an MCP iframe', async () => {
+  it('REQ-003 & REQ-004: wires StudioApp workspace switcher, host locale, and redacted bridge error banner in MCP iframe', async () => {
     simulateIframe(true);
     const snap = createDefaultStandaloneSnapshot();
     mockState.toolResponses = {
+      app_list_workspaces: {
+        defaultWorkspacePath: '/repo/a',
+        workspaces: [
+          { name: 'repo-a', path: '/repo/a', isDefault: true },
+          { name: 'repo-b', path: '/repo/b', isDefault: false },
+        ],
+      },
       app_load_workspace_state: snap.workspace,
       app_load_ast_graph: snap.ast,
       app_load_session_forensics: snap.forensics,
@@ -239,6 +286,13 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
     };
     const wrapper = mount(StudioApp);
     await flushPromises();
+    expect(document.documentElement.lang).toBe('en');
+    expect(wrapper.find('[data-testid="workspace-selector"]').exists()).toBe(true);
+
+    // Switch workspace read-only via selector
+    await wrapper.find('[data-testid="workspace-selector"]').setValue('/repo/b');
+    await flushPromises();
+
     mockState.lastApp?.ontoolinput?.({
       arguments: { workspace_path: '/repo/host', initial_tab: 'forensics' },
     });
@@ -247,13 +301,24 @@ describe('studioBridge.ts — SEP-1865 MCP host lifecycle & standalone fallback'
     mockState.lastApp?.ontoolinput?.({ arguments: {} });
     await flushPromises();
 
-    mockState.lastApp?.onhostcontextchanged?.({ theme: 'dark' });
+    mockState.lastApp?.onhostcontextchanged?.({ theme: 'dark', locale: 'es' });
+    await flushPromises();
     expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.lang).toBe('es');
 
     // Manual theme override prevents subsequent host theme events from overriding user choice
     await wrapper.find('[data-testid="theme-toggle"]').trigger('click');
     expect(document.documentElement.dataset.theme).toBe('light');
     mockState.lastApp?.onhostcontextchanged?.({ theme: 'dark' });
     expect(document.documentElement.dataset.theme).toBe('light');
+
+    // Bridge error surfaces redacted alert banner instead of throwing unhandled rejection
+    mockState.lastApp?.callServerTool.mockResolvedValueOnce({
+      isError: true,
+      content: [{ type: 'text', text: 'SEC-PATH-01 blocked outside root' }],
+    });
+    await wrapper.find('[data-testid="refresh-btn"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="bridge-error-banner"]').text()).toContain('SEC-PATH-01');
   });
 });

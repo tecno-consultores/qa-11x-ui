@@ -5,6 +5,12 @@ export type StudioTab = 'gates' | 'ast' | 'forensics' | 'sarif';
 
 export type WorkspaceMode = 'virgin' | 'nominal' | 'degraded';
 
+export type StudioLocale = 'en' | 'es';
+
+export type AttestationIntegrity = 'valid' | 'tampered' | 'unverified';
+
+export type BoundaryRuleKind = 'layers' | 'independence' | 'forbidden';
+
 export type ForensicDimension =
   | 'skill_timeline'
   | 'rule_zero_violations'
@@ -21,6 +27,8 @@ export const STUDIO_MIME_TYPE = 'text/html;profile=mcp-app' as const;
 export const STUDIO_TITLE = 'QA-11X Studio' as const;
 export const DEFAULT_AST_MAX_NODES = 150;
 export const HARD_AST_MAX_NODES = 250;
+export const DEFAULT_AST_HOP_DEPTH = 1;
+export const MAX_AST_HOP_DEPTH = 4;
 export const DEFAULT_SARIF_PAGE_SIZE = 50;
 export const MAX_SARIF_PAGE_SIZE = 100;
 
@@ -62,8 +70,8 @@ export interface BreakerHealthSummary {
 
 export interface DiffCoverageSummary {
   readonly status: string;
-  readonly line_coverage_pct: number;
-  readonly branch_coverage_pct: number;
+  readonly line_coverage_pct: number | null;
+  readonly branch_coverage_pct: number | null;
 }
 
 export interface ReleaseGateSummary {
@@ -78,6 +86,7 @@ export interface PrVerdictAttestationSummary {
   readonly git_head_sha: string;
   readonly git_tree_sha: string;
   readonly worktree_clean: boolean;
+  readonly manifest_sha256: string | null;
   readonly diff_coverage: DiffCoverageSummary;
   readonly release_gate: ReleaseGateSummary;
   readonly breaker_health: {
@@ -87,7 +96,25 @@ export interface PrVerdictAttestationSummary {
   };
   readonly blocking_reasons: readonly string[];
   readonly attestation_sha256: string;
+  readonly integrity: AttestationIntegrity;
   readonly hmac_sha256?: string;
+  readonly hmac_verified?: boolean;
+}
+
+export interface CiGateResultSummary {
+  readonly schema_version: string;
+  readonly provider: string;
+  readonly tier: string;
+  readonly lang: string;
+  readonly verdict: string;
+  readonly exit_code: number;
+  readonly blast_plan_tier: string;
+  readonly estimated_savings_pct: number;
+  readonly graph: string;
+  readonly skipped_gates: number;
+  readonly sarif_path: string;
+  readonly verdict_sha: string;
+  readonly exports: string;
 }
 
 export interface LastScriptRunSummary {
@@ -124,6 +151,18 @@ export interface WorkspaceStatePayload {
   readonly breakerHealth: BreakerHealthSummary;
   readonly certifyStages: readonly CertifyStageSummary[];
   readonly attestation: PrVerdictAttestationSummary | null;
+  readonly ciGateResult: CiGateResultSummary | null;
+}
+
+export interface WorkspaceListEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly isDefault: boolean;
+}
+
+export interface WorkspaceListPayload {
+  readonly defaultWorkspacePath: string;
+  readonly workspaces: readonly WorkspaceListEntry[];
 }
 
 export interface AstGraphNode {
@@ -143,6 +182,16 @@ export interface AstGraphEdge {
   readonly relation: string;
 }
 
+export interface AstBoundaryViolation {
+  readonly kind: BoundaryRuleKind;
+  readonly source: string;
+  readonly target: string;
+  readonly sourceFile: string;
+  readonly targetFile: string;
+  readonly ruleLabel: string;
+  readonly message: string;
+}
+
 export interface AstGraphPayload {
   readonly workspaceName: string;
   readonly mode: WorkspaceMode;
@@ -151,12 +200,22 @@ export interface AstGraphPayload {
   readonly totalEdges: number;
   readonly truncated: boolean;
   readonly maxNodes: number;
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalPages: number;
+  readonly hopDepth: number;
   readonly query: string;
   readonly nodes: readonly AstGraphNode[];
   readonly edges: readonly AstGraphEdge[];
   readonly selectedNodeId: string | null;
   readonly incomingCallers: readonly AstGraphNode[];
   readonly outgoingCallees: readonly AstGraphNode[];
+  readonly incomingImpactIds: readonly string[];
+  readonly outgoingImpactIds: readonly string[];
+  readonly cycleNodeIds: readonly string[];
+  readonly cycleEdges: readonly AstGraphEdge[];
+  readonly boundaryViolations: readonly AstBoundaryViolation[];
+  readonly hasBoundariesConfig: boolean;
 }
 
 export interface ForensicFindingItem {
@@ -184,6 +243,8 @@ export interface SessionForensicsPayload {
   readonly mode: WorkspaceMode;
   readonly warnings: readonly string[];
   readonly sourceFile: string | null;
+  readonly schemaVersion: string | null;
+  readonly redactLevel: string | null;
   readonly transcriptPath: string | null;
   readonly skillTimeline: readonly SkillTimelineItem[];
   readonly tokenAndTurnStats: TokenAndTurnStatsSummary;
@@ -211,6 +272,7 @@ export interface SarifSummaryPayload {
   readonly severityCounts: Readonly<Record<SarifSeverity, number>>;
   readonly suppressionsCount: number;
   readonly qaIgnoreCount: number;
+  readonly qaIgnoreScanTruncated: boolean;
   readonly page: number;
   readonly pageSize: number;
   readonly totalFindings: number;

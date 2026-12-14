@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; frame-src 'none'" />
+    <style>body { background: url("https://cdn.example.invalid/bg.png"); }</style>
+  </head>
+  <body>
+    <img src="https://cdn.example.invalid/logo.png" alt="external" />
+    <script>fetch("https://api.example.invalid/leak");</script>
+  </body>
+</html>

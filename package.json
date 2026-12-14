@@ -1,6 +1,7 @@
 {
-  "name": "qa-11x-ui",
-  "version": "0.1.0",
+  "name": "@sinfallas/qa-11x-ui",
+  "version": "0.3.0",
+  "mcpName": "io.github.tecno-consultores/qa-11x-ui",
   "description": "Read-only interactive MCP App (SEP-1865) and standalone visual studio for the QA-11X ecosystem",
   "license": "MIT",
   "author": "Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)",
@@ -8,6 +9,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tecno-consultores/qa-11x-ui.git"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "type": "module",
   "main": "./dist/server/index.js",
@@ -17,6 +21,7 @@
   "files": [
     "dist/**/*",
     ".antigravity-plugin/**/*",
+    "server.json",
     "LICENSE",
     "README.md",
     "README.es.md",
