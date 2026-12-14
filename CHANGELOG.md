@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 - **Milestones 1 & 2 (`v0.2.0`–`v0.3.0`) Spec, Architecture & Enterprise Governance:**
   - Approved EARS feature specification ([`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md)) and valid FINOS CALM `1.2` architecture model ([`architecture/qa-11x-ui.calm.json`](architecture/qa-11x-ui.calm.json)).

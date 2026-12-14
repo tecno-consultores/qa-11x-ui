@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Agregado
 - **Especificación, Arquitectura y Gobernanza Enterprise de Hitos 1 y 2 (`v0.2.0`–`v0.3.0`):**
   - Especificación funcional EARS aprobada ([`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md)) y modelo de arquitectura FINOS CALM `1.2` válido ([`architecture/qa-11x-ui.calm.json`](architecture/qa-11x-ui.calm.json)).
