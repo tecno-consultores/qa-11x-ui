@@ -1,0 +1,25 @@
+# qa-11x-ui (AI Agent Reference)
+
+> Strictly read-only `SEP-1865` single-file MCP App (`@sinfallas/qa-11x-ui`, `MIT`, `tier: enterprise`, Node 24+ TypeScript + Vue 3). Visual studio over local QA-11X artifacts with zero LLM tool bloat.
+
+## Frozen SEP-1865 Contract (`schemas/sep1865-server-contract.v1.schema.json`)
+- **Model-visible tools:** strictly `1` (`open_qa11x_studio`, `aux_pane` + `global` entrypoints).
+- **App-only data loaders (`_meta.ui.visibility: ["app"]`, `maxItems: 5`):**
+  1. `app_list_workspaces`
+  2. `app_load_workspace_state` (`gates` tab: `certify_state.json`, `session_checkpoint.json`, `pr_verdict_attestation.json` SHA-256 check, `ci_gate_result.json`; Wave 5 adds `.agents/.cache/mutation_summary.json` & `.cosign.bundle` badges)
+  3. `app_load_ast_graph` (`ast` tab: `graphify-out/graph.json`, `.agents/boundaries.json`, paginated `<= 250` nodes)
+  4. `app_load_session_forensics` (`forensics` tab: `.agents/.cache/forensics/case.json` + `.agents/artifacts/`, excludes `EXCLUDED_ARTIFACTS` incl. `mutation_summary.json` per `I8`)
+  5. `app_load_sarif_summary` (`sarif` tab: `.agents/{artifacts,.cache/sarif}/*.sarif` `R6` 4-level + `qa-11x-ignore`; Wave 5 adds `.agents/sarif-baseline.json` pills)
+- **Resource:** `ui://qa-11x/studio.html` (single-file Vite bundle `< 2 MiB`, empty `_meta.ui.csp`, `0` external assets, `0` `v-html`, Dark/Light + EN/ES WCAG 2.1 AA).
+
+## CLI & Rule Zero Docker Commands
+- Stdio MCP server: `QA11X_WORKSPACE_ROOTS=/path/to/repo node dist/server/index.js` (`exit 0` clean shutdown, `1` fatal error, `2` CLI/config error).
+- `make build` — Compile single-file UI bundle (`< 2 MiB`) + stdio server in pinned Node 26 Docker.
+- `make qa-all` — ESLint, TypeScript strict, Vitest (`>= 95%`), BATS/kcov (`>= 95%`), Playwright+Axe WCAG 2.1 AA.
+- `make qa-lab` — Embedded offline trimodal lab (`tests/lab/`, live MCP stdio on `:ro` fixtures, `< 60s`, Zero-Footprint).
+- `make qa-lab-e2e` — Real-fixture Playwright+Axe WCAG 2.1 AA lab (Dark/Light, EN/ES).
+- `make publish-mcp-dry` / `make publish-mcp-registry-dry` — Offline dry-runs only (`QA-GIT-GATE-01`).
+
+## Non-Negotiable Invariants & Human Docs
+- Strictly read-only: NEVER write to observed workspaces, NEVER spawn Docker/shell on observed repos; `O_RDONLY | O_NOFOLLOW` containment (`SEC-PATH-01`), duplicate JSON key rejection, `SEC-06` redaction.
+- Human docs: `README.md`, `README.es.md`, `TESTING.md`, `TESTING.es.md`, `ROADMAP.md`, `ROADMAP.es.md`, `AGENTS.md`.
