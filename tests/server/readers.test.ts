@@ -790,4 +790,38 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
     );
     expect(loadWorkspaceState(handle.dir).attestation?.diff_coverage.line_coverage_pct).toBeNull();
   });
+
+  it('ignores .agents/artifacts/mutation_summary.json during forensic discovery (I8)', () => {
+    const handle = createTempWorkspaces();
+    try {
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/mutation_summary.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          generated_at_utc: '2026-12-16T12:00:00Z',
+          mutation_mode: 'incremental',
+          mutation_msi_pct: 88.5,
+          min_msi_pct: 80,
+          status: 'PASSED',
+          escalation_reasons: [],
+          scope_files: ['src/calc.ts'],
+          changed_production_files: ['src/calc.ts'],
+          direct_caller_files: [],
+          direct_callers_count: 0,
+        })
+      );
+      const diagValid = loadSessionForensics(handle.dir);
+      expect(diagValid.mode).toBe('virgin');
+      expect(diagValid.warnings).toEqual([]);
+
+      // Even a malformed mutation_summary.json must never trigger degraded forensics
+      writeRel(handle.dir, '.agents/artifacts/mutation_summary.json', '{ corrupt');
+      const diagCorrupt = loadSessionForensics(handle.dir);
+      expect(diagCorrupt.mode).toBe('virgin');
+      expect(diagCorrupt.warnings).toEqual([]);
+    } finally {
+      handle.cleanup();
+    }
+  });
 });

@@ -26,7 +26,11 @@ import {
 const FORENSICS_CASE_REL = '.agents/.cache/forensics/case.json';
 const FORENSICS_CACHE_DIR = '.agents/.cache/forensics';
 const ARTIFACTS_REL_DIR = '.agents/artifacts';
-const EXCLUDED_ARTIFACTS = new Set(['pr_verdict_attestation.json', 'ci_gate_result.json']);
+const EXCLUDED_ARTIFACTS = new Set([
+  'pr_verdict_attestation.json',
+  'ci_gate_result.json',
+  'mutation_summary.json',
+]);
 const MAX_FORENSIC_FINDINGS = 500;
 const VALID_DIMENSIONS = new Set<string>(FORENSIC_DIMENSIONS);
 const VALID_SEVERITIES = new Set<string>(['INFO', 'MEDIUM', 'HIGH']);

@@ -11,6 +11,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- Excluded `.agents/artifacts/mutation_summary.json` (Wave 4 Step 15 / `M46`) from automatic `diagnose-session` forensic candidate discovery in `src/server/readers/forensicsReader.ts` (`EXCLUDED_ARTIFACTS`, `I8`), preventing non-forensic mutation artifacts from ever triggering degraded forensic warnings (`tests/server/readers.test.ts`).
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

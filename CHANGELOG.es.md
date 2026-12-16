@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Corregido
+- Excluido `.agents/artifacts/mutation_summary.json` (Wave 4 Paso 15 / `M46`) del autodescubrimiento forense `diagnose-session` en `src/server/readers/forensicsReader.ts` (`EXCLUDED_ARTIFACTS`, `I8`), evitando que artefactos de mutación disparen falsas advertencias forenses degradadas (`tests/server/readers.test.ts`).
+
 ## [1.0.0] - 2026-12-15
 
 ### Agregado
