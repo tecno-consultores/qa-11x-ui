@@ -13,7 +13,7 @@
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Estándar QA-11X):**
 > 1. Este archivo registra **únicamente hitos activos (`🚧 En Progreso`) y planificados (`⏳ Pendiente`)** para que mantenedores y agentes IA vean siempre las prioridades vigentes sin ruido histórico de tokens.
 > 2. Al alcanzar el `100%` en un hito, resume los entregables bajo `## [Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md) (y su par canónico `CHANGELOG.md`), y gradúalo fuera de `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Historial Entregado (`v0.1.0–v1.0.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md) y `git log`.
+> 3. **Historial Entregado (`v0.1.0–v1.1.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md) y `git log`.
 
 ---
 
@@ -21,13 +21,13 @@
 
 | Hito | Alcance y Versión Objetivo | Prioridad, Ola y Dependencias | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Backlog Post-`v1.0.0`** | `v1.1.0+` — Vistas Visuales Opcionales y Mantenimiento Aditivo | P3 · Opcional · Cero cambios con ruptura en `SEP-1865` v1 | ⏳ Pendiente | 0% |
+| **Backlog Post-`v1.1.0`** | `v1.2.0+` — Vistas Visuales Opcionales y Mantenimiento Aditivo | P3 · Opcional · Cero cambios con ruptura en `SEP-1865` v1 | ⏳ Pendiente | 0% |
 
 ---
 
-## ⏳ Backlog Post-`v1.0.0` (Opcional / Pospuesto)
+## ⏳ Backlog Post-`v1.1.0` (Opcional / Pospuesto)
 
-- [ ] Evaluar vista opcional de diff SARIF contra baseline únicamente si los emisores del núcleo incorporan dicho artefacto, manteniendo el bundle único `< 2 MiB` y `1` tool visible al modelo (`open_qa11x_studio`).
+- [ ] Evaluar vista opcional de flujos `codeFlows`/`threadFlows` únicamente si los emisores del núcleo producen grafos de taint, manteniendo el bundle único `< 2 MiB` y `1` tool visible al modelo (`open_qa11x_studio`).
 - [ ] Seguir futuras extensiones de tema/idioma del host `SEP-1865` de forma estrictamente aditiva dentro de `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
@@ -58,7 +58,8 @@
 - **`.agents/.cache/forensics/case.json` y `.agents/artifacts/*diagnose*.json`** (Dueño: `qa-testing-blueprints`, `schema_version: "1.0.0"`): sobre forense `{ report }` (`R3`).
 - **`.agents/{artifacts,.cache/sarif}/*.sarif`** (Dueño: `qa-testing-blueprints`, SARIF `2.1.0`): perfil único de 4 severidades e inventario `qa-11x-ignore` (`R6`).
 - **`graphify-out/graph.json` y `.agents/boundaries.json`** (Dueño: `qa-testing-blueprints`): grafo AST de llamadas y reglas de frontera entre capas.
-- **`.agents/artifacts/ci_gate_result.json`** (Dueño: `qa-11x-ci-adapters`, `schema_version: "1.0.0"`): resumen opcional de puerta CI.
+- **`.agents/artifacts/ci_gate_result.json`** (Dueño: `qa-11x-ci-adapters`, `schema_version: "1.0.0"`): resumen opcional de puerta CI (incl. `mutation_msi_pct`/`mutation_mode` aditivos).
+- **`.agents/sarif-baseline.json`**, **`.agents/.cache/mutation_summary.json`** y **`.agents/artifacts/pr_verdict_attestation.json.cosign.bundle`** (Dueño: `qa-testing-blueprints`, `schema_version: "1.0"` / Sigstore v0.3): artefactos opcionales solo-lectura de Waves 4–5 para baseline SARIF, mutación AST y sidecar Cosign (`I1`, `I8`).
 
 ### Contratos Producidos
 
@@ -71,6 +72,6 @@
 ## 🚫 Fuera de Alcance / Decisiones de No-Hacer
 
 - **Librerías pesadas de renderizado Canvas/WebGL/D3:** amenazan el tope de `< 2 MiB` del bundle único offline; el SVG paginado accesible cubre workspaces grandes sin sobrecarga.
-- **Visor de grafos taint SARIF `codeFlows`/`threadFlows` y diff SARIF contra baseline:** pospuestos post-v1.0 porque los emisores del núcleo producen `0` `codeFlows` actualmente.
+- **Visor de grafos taint SARIF `codeFlows`/`threadFlows`:** pospuesto porque los emisores del núcleo producen `0` `codeFlows` actualmente.
 - **Operaciones mutantes desde la UI:** ejecutar tests, editar archivos, aplicar parches, invocar Docker o correr `git commit`/`git push` desde el estudio.
 - **Activos externos, fuentes remotas, CDNs o peticiones de red salientes:** estrictamente prohibidos por la política CSP default-deny sin red de `SEP-1865`.

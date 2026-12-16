@@ -105,6 +105,30 @@ function stageBadgePrefix(status: 'PASS' | 'FAIL' | 'BLOCKED'): string {
   }
   return status === 'BLOCKED' ? '✕' : '▲';
 }
+
+function mutationStatusClass(status: string): string {
+  const upper = status.toUpperCase();
+  if (upper === 'PASSED') {
+    return BADGE_SUCCESS;
+  }
+  return upper === 'FAILED' ? BADGE_DANGER : BADGE_INFO;
+}
+
+const cosignBadgeClass = computed(() => {
+  const sidecar = props.state.cosignSidecar;
+  if (!sidecar?.present) {
+    return BADGE_INFO;
+  }
+  return sidecar.validBundle ? BADGE_SUCCESS : BADGE_DANGER;
+});
+
+const cosignBadgeLabel = computed(() => {
+  const sidecar = props.state.cosignSidecar;
+  if (!sidecar?.present) {
+    return msg.value.cosignBadgeAbsent;
+  }
+  return sidecar.validBundle ? msg.value.cosignBadgeValid : msg.value.cosignBadgeInvalid;
+});
 </script>
 
 <template>
@@ -192,6 +216,27 @@ function stageBadgePrefix(status: 'PASS' | 'FAIL' | 'BLOCKED'): string {
       </p>
     </article>
 
+    <article v-if="state.mutationSummary" class="card" data-testid="mutation-summary-card">
+      <div class="toolbar" style="margin-bottom: 8px">
+        <h2 class="card-title" style="margin: 0; margin-right: auto">{{ msg.mutationTitle }}</h2>
+        <span
+          class="badge"
+          data-testid="mutation-status-badge"
+          :class="mutationStatusClass(state.mutationSummary.status)"
+        >
+          {{ state.mutationSummary.status }}
+        </span>
+        <span class="badge badge-info" data-testid="mutation-msi-badge">
+          MSI: {{ formatNullablePct(state.mutationSummary.msiPct) }}
+        </span>
+      </div>
+      <p class="kpi-meta mono">
+        {{ msg.mutationModeLabel }}: {{ state.mutationSummary.mode }} ·
+        {{ msg.mutationScopeLabel }}:
+        {{ state.mutationSummary.scopeFilesCount }}
+      </p>
+    </article>
+
     <article class="card">
       <h2 class="card-title">{{ msg.certifyStagesTitle }}</h2>
       <p v-if="state.certifyStages.length === 0" class="kpi-meta">{{ msg.noCertifyStages }}</p>
@@ -268,6 +313,14 @@ function stageBadgePrefix(status: 'PASS' | 'FAIL' | 'BLOCKED'): string {
           :class="integrityBadgeClass(state.attestation.integrity)"
         >
           {{ integrityBadgeLabel(state.attestation.integrity) }}
+        </span>
+        <span
+          v-if="state.cosignSidecar"
+          class="badge"
+          data-testid="cosign-sidecar-badge"
+          :class="cosignBadgeClass"
+        >
+          {{ cosignBadgeLabel }}
         </span>
       </div>
       <div

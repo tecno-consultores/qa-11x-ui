@@ -13,7 +13,7 @@
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
 > 1. This file tracks **only active (`🚧 In Progress`) and planned (`⏳ Pending`) milestones** so maintainers and AI agents always see current priorities without historical token bloat.
 > 2. Once a milestone reaches `100%`, summarize deliverables under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) (and its mirror `CHANGELOG.es.md`) and graduate it out of `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Delivered History (`v0.1.0–v1.0.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), and `git log`.
+> 3. **Delivered History (`v0.1.0–v1.1.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md), and `git log`.
 
 ---
 
@@ -21,13 +21,13 @@
 
 | Milestone | Scope & Target Release | Priority, Wave & Dependencies | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Post-`v1.0.0` Backlog** | `v1.1.0+` — Optional Post-v1 Visual Views & Additive Maintenance | P3 · Optional · Zero breaking changes to `SEP-1865` v1 | ⏳ Pending | 0% |
+| **Post-`v1.1.0` Backlog** | `v1.2.0+` — Optional Post-v1.1 Visual Views & Additive Maintenance | P3 · Optional · Zero breaking changes to `SEP-1865` v1 | ⏳ Pending | 0% |
 
 ---
 
-## ⏳ Post-`v1.0.0` Backlog (Optional / Deferred)
+## ⏳ Post-`v1.1.0` Backlog (Optional / Deferred)
 
-- [ ] Evaluate optional SARIF baseline diff UI only if core emitters add baseline diff artifacts while keeping single-file bundle `< 2 MiB` and `1` model-visible tool (`open_qa11x_studio`).
+- [ ] Evaluate optional SARIF `codeFlows`/`threadFlows` taint visualization only if core emitters produce taint flow graphs while keeping single-file bundle `< 2 MiB` and `1` model-visible tool (`open_qa11x_studio`).
 - [ ] Track future `SEP-1865` host theme/locale extensions strictly additively within `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
@@ -58,7 +58,8 @@
 - **`.agents/.cache/forensics/case.json` & `.agents/artifacts/*diagnose*.json`** (Owner: `qa-testing-blueprints`, `schema_version: "1.0.0"`): wrapped `{ report }` forensic payload (`R3`).
 - **`.agents/{artifacts,.cache/sarif}/*.sarif`** (Owner: `qa-testing-blueprints`, SARIF `2.1.0`): unified 4-level severity profile and `qa-11x-ignore` inventory (`R6`).
 - **`graphify-out/graph.json` & `.agents/boundaries.json`** (Owner: `qa-testing-blueprints`): AST call graph and layer boundary rules.
-- **`.agents/artifacts/ci_gate_result.json`** (Owner: `qa-11x-ci-adapters`, `schema_version: "1.0.0"`): optional CI gate summary.
+- **`.agents/artifacts/ci_gate_result.json`** (Owner: `qa-11x-ci-adapters`, `schema_version: "1.0.0"`): optional CI gate summary (incl. additive `mutation_msi_pct`/`mutation_mode`).
+- **`.agents/sarif-baseline.json`**, **`.agents/.cache/mutation_summary.json`**, and **`.agents/artifacts/pr_verdict_attestation.json.cosign.bundle`** (Owner: `qa-testing-blueprints`, `schema_version: "1.0"` / Sigstore v0.3): optional Wave 4–5 read-only baseline, AST mutation, and detached Cosign sidecar artifacts (`I1`, `I8`).
 
 ### Produced Contracts
 
@@ -71,6 +72,6 @@
 ## 🚫 Out of Scope / Non-Goals
 
 - **Heavy Canvas/WebGL/D3 graph rendering libraries:** threatens the `< 2 MiB` single-file offline bundle cap; paginated accessible SVG covers large workspaces cleanly.
-- **SARIF `codeFlows`/`threadFlows` taint graph viewer and SARIF baseline diff UI:** deferred post-v1.0 because core emitters currently produce `0` `codeFlows`.
+- **SARIF `codeFlows`/`threadFlows` taint graph viewer:** deferred because core emitters currently produce `0` `codeFlows`.
 - **Mutating IDE/Studio operations:** executing tests, editing files, fixing findings, invoking Docker, or running `git commit`/`git push` from the UI.
 - **External assets, remote fonts, CDNs, or outbound network fetches:** strictly prohibited by `SEP-1865` zero-network default-deny CSP.

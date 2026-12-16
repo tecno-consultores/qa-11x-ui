@@ -117,6 +117,17 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
       integrity: 'valid',
     },
     ciGateResult: null,
+    mutationSummary: {
+      mode: 'incremental',
+      msiPct: 91.5,
+      status: 'PASSED',
+      scopeFilesCount: 3,
+    },
+    cosignSidecar: {
+      present: true,
+      validBundle: true,
+      bundlePath: '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+    },
   };
 
   const ID_CREATE_SERVER = 'fn:studioServer:createStudioServer';
@@ -310,6 +321,7 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
         line: 148,
         message: 'Verify realpath containment on all dynamic workspace paths.',
         suppressed: false,
+        baselineStatus: 'active',
       },
       {
         ruleId: 'UI-11X-01',
@@ -319,6 +331,7 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
         line: 84,
         message: 'Ensure in-flow footer layout preserves full vertical viewport.',
         suppressed: false,
+        baselineStatus: 'baselined',
       },
       {
         ruleId: 'INFO-001',
@@ -328,6 +341,7 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
         line: 12,
         message: 'Pinned multi-arch digest verified.',
         suppressed: false,
+        baselineStatus: 'expired',
       },
       {
         ruleId: 'SEC-06-DEMO',
@@ -339,6 +353,13 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
         suppressed: true,
       },
     ],
+    baseline: {
+      present: true,
+      activeCount: 1,
+      baselinedCount: 1,
+      expiredCount: 1,
+      forbiddenCount: 0,
+    },
   };
 
   return { initialTab: 'gates', workspace, ast, forensics, sarif };

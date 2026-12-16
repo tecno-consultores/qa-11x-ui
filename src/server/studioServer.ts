@@ -26,7 +26,7 @@ import { loadWorkspaceState } from './readers/workspaceReader.js';
 import { redactSensitiveText, resolveAllowedRoots, resolveWorkspaceRoot } from './security.js';
 
 export const STUDIO_SERVER_NAME = 'qa-11x-ui';
-export const STUDIO_SERVER_VERSION = '1.0.0';
+export const STUDIO_SERVER_VERSION = '1.1.0';
 
 const APP_ONLY_META = {
   ui: {

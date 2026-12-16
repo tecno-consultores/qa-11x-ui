@@ -84,7 +84,7 @@ async function runLiveStdioTrimodalSuite() {
     args: [SERVER_ENTRY, '--roots', rootsArg, '--stdio'],
     stderr: 'pipe',
   });
-  const client = new Client({ name: 'qa-11x-ui-lab', version: '1.0.0' });
+  const client = new Client({ name: 'qa-11x-ui-lab', version: '1.1.0' });
   await client.connect(transport);
 
   try {
@@ -139,6 +139,8 @@ async function runLiveStdioTrimodalSuite() {
     assert.equal(nomWs.structuredContent.attestation.integrity, 'valid');
     assert.equal(nomWs.structuredContent.ciGateResult.schema_version, '1.0.0');
     assert.equal(nomWs.structuredContent.ciGateResult.verdict, 'PASS');
+    assert.equal(nomWs.structuredContent.mutationSummary, null);
+    assert.equal(nomWs.structuredContent.cosignSidecar.present, false);
 
     const nomDiag = await client.callTool({
       name: 'app_load_session_forensics',
@@ -160,6 +162,7 @@ async function runLiveStdioTrimodalSuite() {
     assert.equal(nomSarif.structuredContent.severityCounts.MEDIUM, 1);
     assert.equal(nomSarif.structuredContent.severityCounts.LOW, 1);
     assert.equal(nomSarif.structuredContent.suppressionsCount, 1);
+    assert.equal(nomSarif.structuredContent.baseline.present, false);
 
     const nomAst = await client.callTool({
       name: 'app_load_ast_graph',
@@ -307,6 +310,108 @@ async function runAdversarialMutants() {
     assert.equal(redacted.includes(synthToken), false);
     assert.equal(redacted.includes(synthSk), false);
     assert.ok(redacted.includes('[REDACTED_SECRET]'));
+
+    // Mutant 7 (SPEC-UI-V110 REQ-001, REQ-002, REQ-003): Wave 5 live stdio baseline + mutation + cosign sidecar verification
+    const w5Dir = path.join(sandbox, 'wave5');
+    fs.mkdirSync(path.join(w5Dir, '.agents', '.cache', 'sarif'), { recursive: true });
+    fs.mkdirSync(path.join(w5Dir, '.agents', 'artifacts'), { recursive: true });
+    const fpBase = 'a'.repeat(64);
+    const fpExp = 'b'.repeat(64);
+    fs.writeFileSync(
+      path.join(w5Dir, '.agents', '.cache', 'sarif', 'opengrep.sarif'),
+      JSON.stringify({
+        version: '2.1.0',
+        runs: [
+          {
+            tool: { driver: { name: 'opengrep', rules: [] } },
+            results: [
+              {
+                ruleId: 'OG-01',
+                level: 'warning',
+                message: { text: 'Baselined legacy' },
+                partialFingerprints: { primaryLocationLineHash: fpBase },
+                locations: [{ physicalLocation: { artifactLocation: { uri: 'src/a.ts' }, region: { startLine: 1 } } }],
+              },
+              {
+                ruleId: 'OG-02',
+                level: 'error',
+                message: { text: 'Expired legacy' },
+                partialFingerprints: { primaryLocationLineHash: fpExp },
+                locations: [{ physicalLocation: { artifactLocation: { uri: 'src/b.ts' }, region: { startLine: 2 } } }],
+              },
+            ],
+          },
+        ],
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(w5Dir, '.agents', 'sarif-baseline.json'),
+      JSON.stringify({
+        schema_version: '1.0',
+        entries: [
+          {
+            fingerprint: fpBase,
+            rule_id: 'OG-01',
+            severity: 'MEDIUM',
+            owner: 'qa-team',
+            reason: 'Planned refactor',
+            created_at: new Date(Date.now() - 86_400_000).toISOString(),
+            expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          },
+          {
+            fingerprint: fpExp,
+            rule_id: 'OG-02',
+            severity: 'HIGH',
+            owner: 'qa-team',
+            reason: 'Expired debt',
+            created_at: '2026-01-01T00:00:00Z',
+            expires_at: '2026-02-01T00:00:00Z',
+          },
+        ],
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(w5Dir, '.agents', '.cache', 'mutation_summary.json'),
+      JSON.stringify({
+        schema_version: '1.0',
+        mutation_mode: 'incremental',
+        mutation_msi_pct: 89.5,
+        status: 'PASSED',
+        scope_files: ['src/a.ts'],
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(w5Dir, '.agents', 'artifacts', 'pr_verdict_attestation.json.cosign.bundle'),
+      JSON.stringify({
+        mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+        dsseEnvelope: { payload: 'e30=', payloadType: 'application/vnd.in-toto+json', signatures: [] },
+      }),
+      'utf8'
+    );
+    const w5Tx = new StdioClientTransport({
+      command: process.execPath,
+      args: [SERVER_ENTRY, '--workspace', w5Dir, '--stdio'],
+      stderr: 'pipe',
+    });
+    const w5Client = new Client({ name: 'qa-11x-ui-wave5', version: '1.1.0' });
+    await w5Client.connect(w5Tx);
+    try {
+      const w5Ws = await w5Client.callTool({ name: 'app_load_workspace_state', arguments: {} });
+      assert.equal(w5Ws.structuredContent.mutationSummary.mode, 'incremental');
+      assert.equal(w5Ws.structuredContent.mutationSummary.msiPct, 89.5);
+      assert.equal(w5Ws.structuredContent.cosignSidecar.present, true);
+      assert.equal(w5Ws.structuredContent.cosignSidecar.validBundle, true);
+
+      const w5Sarif = await w5Client.callTool({ name: 'app_load_sarif_summary', arguments: {} });
+      assert.equal(w5Sarif.structuredContent.baseline.present, true);
+      assert.equal(w5Sarif.structuredContent.baseline.baselinedCount, 1);
+      assert.equal(w5Sarif.structuredContent.baseline.expiredCount, 1);
+    } finally {
+      await w5Client.close();
+    }
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true });
   }

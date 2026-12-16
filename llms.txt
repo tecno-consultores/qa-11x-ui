@@ -6,10 +6,10 @@
 - **Model-visible tools:** strictly `1` (`open_qa11x_studio`, `aux_pane` + `global` entrypoints).
 - **App-only data loaders (`_meta.ui.visibility: ["app"]`, `maxItems: 5`):**
   1. `app_list_workspaces`
-  2. `app_load_workspace_state` (`gates` tab: `certify_state.json`, `session_checkpoint.json`, `pr_verdict_attestation.json` SHA-256 check, `ci_gate_result.json`; Wave 5 adds `.agents/.cache/mutation_summary.json` & `.cosign.bundle` badges)
+  2. `app_load_workspace_state` (`gates` tab: `certify_state.json`, `session_checkpoint.json`, `pr_verdict_attestation.json` SHA-256 check, `ci_gate_result.json`, optional `.agents/.cache/mutation_summary.json` (`I8`) & detached `.cosign.bundle` sidecar (`I1`) badges)
   3. `app_load_ast_graph` (`ast` tab: `graphify-out/graph.json`, `.agents/boundaries.json`, paginated `<= 250` nodes)
   4. `app_load_session_forensics` (`forensics` tab: `.agents/.cache/forensics/case.json` + `.agents/artifacts/`, excludes `EXCLUDED_ARTIFACTS` incl. `mutation_summary.json` per `I8`)
-  5. `app_load_sarif_summary` (`sarif` tab: `.agents/{artifacts,.cache/sarif}/*.sarif` `R6` 4-level + `qa-11x-ignore`; Wave 5 adds `.agents/sarif-baseline.json` pills)
+  5. `app_load_sarif_summary` (`sarif` tab: `.agents/{artifacts,.cache/sarif}/*.sarif` `R6` 4-level + `qa-11x-ignore` + optional `.agents/sarif-baseline.json` Active/Baselined/Expired/Forbidden pills)
 - **Resource:** `ui://qa-11x/studio.html` (single-file Vite bundle `< 2 MiB`, empty `_meta.ui.csp`, `0` external assets, `0` `v-html`, Dark/Light + EN/ES WCAG 2.1 AA).
 
 ## CLI & Rule Zero Docker Commands

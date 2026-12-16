@@ -637,4 +637,115 @@ describe('StudioApp Vue 3 Components — REQ-003, REQ-004, REQ-007 Trimodal & In
     expect(sarif.text()).toContain('SEC-PATH-01');
     expect(sarif.text()).toContain('Supresiones / qa-11x-ignore');
   });
+
+  it('REQ-001, REQ-002 & REQ-004: renders SARIF baseline pills, AST mutation summary, and Cosign sidecar badges in EN and ES', () => {
+    const snap = createDefaultStandaloneSnapshot();
+
+    // SarifPanel baseline pills including forbidden + expired + baselined + active (EN & ES)
+    const sarifEn = mount(SarifPanel, {
+      props: {
+        locale: 'en',
+        sarif: {
+          ...snap.sarif,
+          baseline: {
+            present: true,
+            activeCount: 1,
+            baselinedCount: 1,
+            expiredCount: 1,
+            forbiddenCount: 1,
+          },
+          findings: [
+            ...snap.sarif.findings,
+            {
+              ruleId: 'SEC-06',
+              severity: 'HIGH',
+              engine: 'opengrep',
+              file: 'src/secret.ts',
+              line: 5,
+              message: 'Forbidden baseline finding',
+              suppressed: false,
+              baselineStatus: 'forbidden',
+            },
+          ],
+        },
+      },
+    });
+    expect(sarifEn.find('[data-testid="sarif-baseline-bar"]').exists()).toBe(true);
+    expect(sarifEn.find('[data-testid="baseline-active-pill"]').text()).toContain('Active: 1');
+    expect(sarifEn.find('[data-testid="baseline-baselined-pill"]').text()).toContain(
+      'Baselined: 1'
+    );
+    expect(sarifEn.find('[data-testid="baseline-expired-pill"]').text()).toContain('Expired: 1');
+    expect(sarifEn.find('[data-testid="baseline-forbidden-pill"]').text()).toContain(
+      'Forbidden: 1'
+    );
+    expect(sarifEn.text()).toContain('FORBIDDEN');
+
+    const sarifNoExpired = mount(SarifPanel, {
+      props: {
+        locale: 'es',
+        sarif: {
+          ...snap.sarif,
+          baseline: {
+            present: true,
+            activeCount: 2,
+            baselinedCount: 0,
+            expiredCount: 0,
+            forbiddenCount: 0,
+          },
+        },
+      },
+    });
+    expect(sarifNoExpired.find('[data-testid="baseline-expired-pill"]').classes()).toContain(
+      'badge-info'
+    );
+    expect(sarifNoExpired.find('[data-testid="baseline-forbidden-pill"]').exists()).toBe(false);
+
+    // GatesPanel: valid, invalid, absent Cosign sidecar & PASSED/FAILED/SKIPPED mutation summary
+    const gatesPass = mount(GatesPanel, { props: { state: snap.workspace, locale: 'en' } });
+    expect(gatesPass.find('[data-testid="mutation-summary-card"]').exists()).toBe(true);
+    expect(gatesPass.find('[data-testid="mutation-msi-badge"]').text()).toContain('91.5%');
+    expect(gatesPass.find('[data-testid="cosign-sidecar-badge"]').text()).toContain(
+      'COSIGN SIDECAR VALID'
+    );
+
+    const gatesFail = mount(GatesPanel, {
+      props: {
+        locale: 'es',
+        state: {
+          ...snap.workspace,
+          mutationSummary: { mode: 'full', msiPct: 65.0, status: 'FAILED', scopeFilesCount: 5 },
+          cosignSidecar: {
+            present: true,
+            validBundle: false,
+            bundlePath: '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+          },
+        },
+      },
+    });
+    expect(gatesFail.find('[data-testid="mutation-status-badge"]').classes()).toContain(
+      'badge-danger'
+    );
+    expect(gatesFail.find('[data-testid="cosign-sidecar-badge"]').text()).toContain(
+      'COSIGN SIDECAR INVÁLIDO'
+    );
+
+    const gatesSkippedAbsent = mount(GatesPanel, {
+      props: {
+        locale: 'en',
+        state: {
+          ...snap.workspace,
+          mutationSummary: { mode: 'skipped', msiPct: null, status: 'SKIPPED', scopeFilesCount: 0 },
+          cosignSidecar: { present: false, validBundle: false, bundlePath: null },
+        },
+      },
+    });
+    expect(gatesSkippedAbsent.find('[data-testid="mutation-status-badge"]').classes()).toContain(
+      'badge-info'
+    );
+    expect(gatesSkippedAbsent.find('[data-testid="mutation-msi-badge"]').text()).toContain('N/A');
+    expect(gatesSkippedAbsent.find('[data-testid="cosign-sidecar-badge"]').text()).toContain(
+      'NO COSIGN SIDECAR'
+    );
+  });
 });

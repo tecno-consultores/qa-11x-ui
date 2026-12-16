@@ -140,6 +140,20 @@ export interface StudioMessages {
   readonly sarifMessageCol: string;
   readonly sarifSuppressedTag: string;
   readonly sarifActiveTag: string;
+  readonly sarifBaselineTitle: string;
+  readonly sarifBaselineActive: string;
+  readonly sarifBaselineBaselined: string;
+  readonly sarifBaselineExpired: string;
+  readonly sarifBaselineForbidden: string;
+  readonly sarifBaselinedTag: string;
+  readonly sarifExpiredTag: string;
+  readonly sarifForbiddenTag: string;
+  readonly mutationTitle: string;
+  readonly mutationModeLabel: string;
+  readonly mutationScopeLabel: string;
+  readonly cosignBadgeValid: string;
+  readonly cosignBadgeInvalid: string;
+  readonly cosignBadgeAbsent: string;
   readonly pageOfWord: string;
 }
 
@@ -161,7 +175,7 @@ const ES_MESSAGES: StudioMessages = {
   tabAst: 'AST Blast-Radius',
   tabForensics: SESSION_FORENSICS_LABEL,
   tabSarif: 'SARIF & Hygiene',
-  footerBanner: 'QA-11X Studio v1.0.0 · Modo Solo-Lectura · SEP-1865 Single-File',
+  footerBanner: 'QA-11X Studio v1.1.0 · Modo Solo-Lectura · SEP-1865 Single-File',
   footerIdleNotice: 'Sin mutaciones en el workspace observado',
   bridgeErrorTitle: '✕ Error de lectura del servidor MCP:',
   gatesSectionAria: 'Gates y Flight Recorder',
@@ -287,6 +301,20 @@ const ES_MESSAGES: StudioMessages = {
   sarifMessageCol: 'Mensaje',
   sarifSuppressedTag: '▲ SUPRIMIDO',
   sarifActiveTag: '● ACTIVO',
+  sarifBaselineTitle: 'Baseline SARIF (.agents/sarif-baseline.json)',
+  sarifBaselineActive: 'Activos',
+  sarifBaselineBaselined: 'En baseline',
+  sarifBaselineExpired: 'Expirados',
+  sarifBaselineForbidden: 'Prohibidos',
+  sarifBaselinedTag: '◆ BASELINE',
+  sarifExpiredTag: '▲ EXPIRADO',
+  sarifForbiddenTag: '✕ PROHIBIDO',
+  mutationTitle: 'Mutación AST (.agents/.cache/mutation_summary.json)',
+  mutationModeLabel: 'Modo',
+  mutationScopeLabel: 'Archivos',
+  cosignBadgeValid: '● COSIGN SIDECAR VÁLIDO',
+  cosignBadgeInvalid: '✕ COSIGN SIDECAR INVÁLIDO',
+  cosignBadgeAbsent: '◆ SIN SIDECAR COSIGN',
   pageOfWord: 'de',
 };
 
@@ -306,7 +334,7 @@ const EN_MESSAGES: StudioMessages = {
   tabAst: 'AST Blast-Radius',
   tabForensics: SESSION_FORENSICS_LABEL,
   tabSarif: 'SARIF & Hygiene',
-  footerBanner: 'QA-11X Studio v1.0.0 · Read-Only Mode · SEP-1865 Single-File',
+  footerBanner: 'QA-11X Studio v1.1.0 · Read-Only Mode · SEP-1865 Single-File',
   footerIdleNotice: 'Zero mutations on the observed workspace',
   bridgeErrorTitle: '✕ MCP server read error:',
   gatesSectionAria: 'Gates and Flight Recorder',
@@ -431,6 +459,20 @@ const EN_MESSAGES: StudioMessages = {
   sarifMessageCol: 'Message',
   sarifSuppressedTag: '▲ SUPPRESSED',
   sarifActiveTag: '● ACTIVE',
+  sarifBaselineTitle: 'SARIF Baseline (.agents/sarif-baseline.json)',
+  sarifBaselineActive: 'Active',
+  sarifBaselineBaselined: 'Baselined',
+  sarifBaselineExpired: 'Expired',
+  sarifBaselineForbidden: 'Forbidden',
+  sarifBaselinedTag: '◆ BASELINED',
+  sarifExpiredTag: '▲ EXPIRED',
+  sarifForbiddenTag: '✕ FORBIDDEN',
+  mutationTitle: 'AST Mutation (.agents/.cache/mutation_summary.json)',
+  mutationModeLabel: 'Mode',
+  mutationScopeLabel: 'Files',
+  cosignBadgeValid: '● COSIGN SIDECAR VALID',
+  cosignBadgeInvalid: '✕ COSIGN SIDECAR INVALID',
+  cosignBadgeAbsent: '◆ NO COSIGN SIDECAR',
   pageOfWord: 'of',
 };
 

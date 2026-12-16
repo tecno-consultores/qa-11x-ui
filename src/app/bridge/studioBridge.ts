@@ -496,7 +496,7 @@ export async function connectStudioClient(callbacks: StudioClientCallbacks): Pro
   if (!shouldAttemptMcpHostConnect()) {
     return createStandaloneStudioClient();
   }
-  const app = new App({ name: 'QA-11X Studio', version: '1.0.0' }, {});
+  const app = new App({ name: 'QA-11X Studio', version: '1.1.0' }, {});
 
   // SEP-1865: register handlers BEFORE await app.connect() so no host notification is missed
   app.ontoolinput = (params) => {

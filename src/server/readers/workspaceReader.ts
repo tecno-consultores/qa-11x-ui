@@ -25,6 +25,13 @@ import {
   readStringList,
   redactSensitiveText,
 } from '../security.js';
+import {
+  COSIGN_BUNDLE_REL,
+  extractCiGateMutationFields,
+  MUTATION_SUMMARY_REL,
+  parseCosignSidecarOutcome,
+  parseMutationSummaryOutcome,
+} from './workspaceWave5.js';
 
 const QA_CONFIG_REL = '.qa-11x.json';
 const CHECKPOINT_REL = '.agents/.cache/session_checkpoint.json';
@@ -341,6 +348,7 @@ function parseCiGateOutcome(ciRes: ReadJsonOutcome, warnings: string[]): CiGateO
       sarif_path: readStringField(raw, 'sarif_path', ''),
       verdict_sha: readStringField(raw, 'verdict_sha', ''),
       exports: readStringField(raw, 'exports', ''),
+      ...extractCiGateMutationFields(raw),
     },
     degraded: false,
   };
@@ -495,10 +503,14 @@ export function loadWorkspaceState(workspaceRoot: string): WorkspaceStatePayload
   const certRes = readOptionalJsonObject(workspaceRoot, CERTIFY_STATE_REL, warnings);
   const attRes = readOptionalJsonObject(workspaceRoot, ATTESTATION_REL, warnings);
   const ciRes = readOptionalJsonObject(workspaceRoot, CI_GATE_RESULT_REL, warnings);
+  const mutRes = readOptionalJsonObject(workspaceRoot, MUTATION_SUMMARY_REL, warnings);
+  const cosignRes = readOptionalJsonObject(workspaceRoot, COSIGN_BUNDLE_REL, warnings);
   const activeRes = readActiveTaskPreview(workspaceRoot, warnings);
   const certParsed = parseCertifyState(certRes.data);
   const attParsed = parseAttestationOutcome(attRes, warnings);
   const ciParsed = parseCiGateOutcome(ciRes, warnings);
+  const mutParsed = parseMutationSummaryOutcome(mutRes, warnings);
+  const cosignParsed = parseCosignSidecarOutcome(cosignRes, warnings);
 
   return {
     workspaceName: redactSensitiveText(path.basename(workspaceRoot) || 'workspace'),
@@ -509,6 +521,8 @@ export function loadWorkspaceState(workspaceRoot: string): WorkspaceStatePayload
       certRes,
       { present: attRes.present, degraded: attParsed.degraded },
       { present: ciRes.present, degraded: ciParsed.degraded },
+      mutParsed,
+      cosignParsed,
       activeRes,
     ]),
     loadedAt: new Date().toISOString(),
@@ -520,5 +534,7 @@ export function loadWorkspaceState(workspaceRoot: string): WorkspaceStatePayload
     certifyStages: certParsed.stages,
     attestation: attParsed.attestation,
     ciGateResult: ciParsed.ciGate,
+    mutationSummary: mutParsed.summary,
+    cosignSidecar: cosignParsed.sidecar,
   };
 }

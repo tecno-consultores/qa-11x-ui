@@ -21,6 +21,7 @@ import {
   resolveContainedFile,
 } from '../security.js';
 import { BoundedFileCache, computeFilesSignature } from './readerCache.js';
+import { applySarifBaseline, loadSarifBaseline } from './sarifBaseline.js';
 
 const SARIF_DIRS = ['.agents/artifacts', '.agents/.cache/sarif'] as const;
 const IGNORED_SCAN_DIRS = new Set([
@@ -91,6 +92,7 @@ export interface SarifQueryOptions {
   readonly query?: string;
   readonly page?: number;
   readonly pageSize?: number;
+  readonly nowMs?: number;
 }
 
 interface RuleSeverityMeta {
@@ -333,6 +335,12 @@ function extractResultMessage(item: Record<string, unknown>, ruleId: string): st
   return text || `SARIF finding (${ruleId})`;
 }
 
+function extractResultFingerprint(item: Record<string, unknown>): string | undefined {
+  const partials = asObj(item.partialFingerprints);
+  const rawHash = partials ? readStringField(partials, 'primaryLocationLineHash', '').trim() : '';
+  return rawHash ? rawHash.toLowerCase() : undefined;
+}
+
 function recordSarifResult(
   rawItem: unknown,
   engine: string,
@@ -347,6 +355,7 @@ function recordSarifResult(
   const severity = resolveResultSeverity(item, ruleMap.get(ruleId));
   const location = extractResultLocation(item);
   const sup = inspectSuppressionState(item.suppressions);
+  const fingerprint = extractResultFingerprint(item);
   if (sup.suppressed) {
     acc.suppressionsCount += 1;
   } else {
@@ -361,6 +370,7 @@ function recordSarifResult(
     line: location.line,
     message: extractResultMessage(item, ruleId),
     suppressed: sup.suppressed,
+    ...(fingerprint ? { fingerprint } : {}),
   });
 }
 
@@ -579,15 +589,17 @@ export function loadSarifSummary(
   options: SarifQueryOptions = {}
 ): SarifSummaryPayload {
   const snapshot = loadCachedSarifSnapshot(workspaceRoot);
+  const baseline = loadSarifBaseline(workspaceRoot);
+  const partitioned = applySarifBaseline(snapshot.findings, baseline, options.nowMs);
   const ignoreScan = countWorkspaceQaIgnores(workspaceRoot);
-  const warnings = [...snapshot.warnings];
+  const warnings = [...snapshot.warnings, ...baseline.warnings];
   if (ignoreScan.truncated) {
     warnings.push(
       `qa-11x-ignore source scan truncated at ${MAX_SOURCE_SCAN_FILES}-file cap (qaIgnoreScanTruncated=true).`
     );
   }
   const needle = redactSensitiveText((options.query ?? '').trim()).toLowerCase();
-  const filtered = snapshot.findings.filter((item) =>
+  const filtered = partitioned.findings.filter((item) =>
     matchesSarifFilter(item, options.severity, needle)
   );
   const { page, pageSize } = clampPagination(options.page, options.pageSize);
@@ -609,5 +621,6 @@ export function loadSarifSummary(
     totalFindings: filtered.length,
     totalPages,
     findings: filtered.slice(start, start + pageSize),
+    baseline: partitioned.summary,
   };
 }

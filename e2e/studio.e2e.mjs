@@ -59,6 +59,8 @@ try {
 
   await page.setContent(html, { waitUntil: 'load' });
   await page.locator('#panel-gates').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="mutation-summary-card"]').waitFor({ state: 'visible' });
+  await page.locator('[data-testid="cosign-sidecar-badge"]').waitFor({ state: 'visible' });
 
   // 1. Dark theme WCAG 2.1 AA across all 4 tabs (ES default)
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');

@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue';
 import {
   SARIF_SEVERITIES,
+  type SarifFindingItem,
   type SarifSeverity,
   type SarifSummaryPayload,
   type StudioLocale,
@@ -47,11 +48,16 @@ function goNextPage(): void {
   emitFilter(Math.min(props.sarif.totalPages, props.sarif.page + 1));
 }
 
+const BADGE_DANGER = 'badge-danger';
+const BADGE_WARNING = 'badge-warning';
+const BADGE_INFO = 'badge-info';
+const BADGE_SUCCESS = 'badge-success';
+
 function severityClass(sev: SarifSeverity): string {
   if (sev === 'CRITICAL' || sev === 'HIGH') {
-    return 'badge-danger';
+    return BADGE_DANGER;
   }
-  return sev === 'MEDIUM' ? 'badge-warning' : 'badge-info';
+  return sev === 'MEDIUM' ? BADGE_WARNING : BADGE_INFO;
 }
 
 function severitySymbol(sev: SarifSeverity): string {
@@ -59,6 +65,31 @@ function severitySymbol(sev: SarifSeverity): string {
     return '✕';
   }
   return sev === 'MEDIUM' ? '▲' : '◆';
+}
+
+function findingStatusClass(item: SarifFindingItem): string {
+  if (item.suppressed || item.baselineStatus === 'expired') {
+    return BADGE_WARNING;
+  }
+  if (item.baselineStatus === 'forbidden') {
+    return BADGE_DANGER;
+  }
+  return item.baselineStatus === 'baselined' ? BADGE_INFO : BADGE_SUCCESS;
+}
+
+function findingStatusLabel(item: SarifFindingItem): string {
+  if (item.suppressed) {
+    return msg.value.sarifSuppressedTag;
+  }
+  if (item.baselineStatus === 'forbidden') {
+    return msg.value.sarifForbiddenTag;
+  }
+  if (item.baselineStatus === 'expired') {
+    return msg.value.sarifExpiredTag;
+  }
+  return item.baselineStatus === 'baselined'
+    ? msg.value.sarifBaselinedTag
+    : msg.value.sarifActiveTag;
 }
 </script>
 
@@ -103,6 +134,32 @@ function severitySymbol(sev: SarifSeverity): string {
         </div>
       </article>
     </div>
+
+    <article v-if="sarif.baseline?.present" class="card" data-testid="sarif-baseline-bar">
+      <div class="toolbar">
+        <strong class="kpi-label">{{ msg.sarifBaselineTitle }}</strong>
+        <span class="badge badge-info" data-testid="baseline-active-pill">
+          ● {{ msg.sarifBaselineActive }}: {{ sarif.baseline.activeCount }}
+        </span>
+        <span class="badge badge-success" data-testid="baseline-baselined-pill">
+          ◆ {{ msg.sarifBaselineBaselined }}: {{ sarif.baseline.baselinedCount }}
+        </span>
+        <span
+          class="badge"
+          :class="sarif.baseline.expiredCount > 0 ? BADGE_WARNING : BADGE_INFO"
+          data-testid="baseline-expired-pill"
+        >
+          ▲ {{ msg.sarifBaselineExpired }}: {{ sarif.baseline.expiredCount }}
+        </span>
+        <span
+          v-if="sarif.baseline.forbiddenCount > 0"
+          class="badge badge-danger"
+          data-testid="baseline-forbidden-pill"
+        >
+          ✕ {{ msg.sarifBaselineForbidden }}: {{ sarif.baseline.forbiddenCount }}
+        </span>
+      </div>
+    </article>
 
     <div v-if="sarif.mode === 'virgin' && sarif.filesScanned.length === 0" class="empty-state">
       <h2>{{ msg.sarifVirginTitle }}</h2>
@@ -171,8 +228,8 @@ function severitySymbol(sev: SarifSeverity): string {
               <td class="mono">{{ item.file }}:{{ item.line }}</td>
               <td>{{ item.message }}</td>
               <td>
-                <span class="badge" :class="item.suppressed ? 'badge-warning' : 'badge-success'">
-                  {{ item.suppressed ? msg.sarifSuppressedTag : msg.sarifActiveTag }}
+                <span class="badge" :class="findingStatusClass(item)">
+                  {{ findingStatusLabel(item) }}
                 </span>
               </td>
             </tr>

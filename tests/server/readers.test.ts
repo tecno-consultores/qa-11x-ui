@@ -824,4 +824,408 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
       handle.cleanup();
     }
   });
+
+  it('REQ-001: partitions SARIF findings against .agents/sarif-baseline.json and degrades fail-closed on malformed/symlink/duplicate-key baselines', () => {
+    const handle = createTempWorkspaces();
+    const fpBaselined = 'a'.repeat(64);
+    const fpExpired = 'b'.repeat(64);
+    const fpForbidden = 'c'.repeat(64);
+    const fpActive = 'd'.repeat(64);
+    const fpBadTtl = 'e'.repeat(64);
+    try {
+      clearSarifReaderCache();
+      writeRel(
+        handle.dir,
+        '.agents/.cache/sarif/opengrep.sarif',
+        JSON.stringify({
+          version: '2.1.0',
+          runs: [
+            {
+              tool: { driver: { name: 'opengrep', rules: [] } },
+              results: [
+                {
+                  ruleId: 'OG-01',
+                  level: 'warning',
+                  message: { text: 'Active finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpActive },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/a.ts' },
+                        region: { startLine: 1 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OG-02',
+                  level: 'warning',
+                  message: { text: 'Baselined finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpBaselined },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/b.ts' },
+                        region: { startLine: 2 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OG-03',
+                  level: 'error',
+                  message: { text: 'Expired finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpExpired },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/c.ts' },
+                        region: { startLine: 3 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'SEC-06',
+                  level: 'error',
+                  message: { text: 'Forbidden secret finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpForbidden },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/d.ts' },
+                        region: { startLine: 4 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OG-04',
+                  level: 'note',
+                  message: { text: 'Bad TTL entry' },
+                  partialFingerprints: { primaryLocationLineHash: fpBadTtl },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/e.ts' },
+                        region: { startLine: 5 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OG-05',
+                  level: 'note',
+                  message: { text: 'Suppressed finding' },
+                  suppressions: [{ kind: 'inSource', status: 'accepted' }],
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/f.ts' },
+                        region: { startLine: 6 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        })
+      );
+
+      // Absent baseline -> v1.0.0 parity
+      const noBaseline = loadSarifSummary(handle.dir);
+      expect(noBaseline.baseline?.present).toBe(false);
+      expect(noBaseline.baseline?.activeCount).toBe(0);
+
+      // Valid + expired + forbidden + malformed entry baseline
+      writeRel(
+        handle.dir,
+        '.agents/sarif-baseline.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          entries: [
+            {
+              fingerprint: fpBaselined,
+              rule_id: 'OG-02',
+              severity: 'MEDIUM',
+              owner: 'team-qa',
+              reason: 'Legacy migration debt',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+            {
+              fingerprint: fpExpired,
+              rule_id: 'OG-03',
+              severity: 'HIGH',
+              owner: 'team-qa',
+              reason: 'Past expiry debt',
+              created_at: '2026-09-01T00:00:00Z',
+              expires_at: '2026-11-01T00:00:00Z',
+            },
+            {
+              fingerprint: fpForbidden,
+              rule_id: 'SEC-06',
+              severity: 'HIGH',
+              owner: 'team-qa',
+              reason: 'Forbidden secret rule',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-01-15T00:00:00Z',
+            },
+            {
+              fingerprint: fpBadTtl,
+              rule_id: 'OG-04',
+              severity: 'LOW',
+              owner: 'team-qa',
+              reason: 'Exceeds 90-day TTL cap',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-06-01T00:00:00Z',
+            },
+            'not-an-object',
+            { fingerprint: 'short', rule_id: '', severity: '' },
+          ],
+        })
+      );
+      const nowMs = Date.parse('2026-12-16T12:00:00Z');
+      const withBaseline = loadSarifSummary(handle.dir, { nowMs });
+      expect(withBaseline.mode).toBe('degraded');
+      expect(withBaseline.baseline).toEqual({
+        present: true,
+        activeCount: 1,
+        baselinedCount: 1,
+        expiredCount: 2,
+        forbiddenCount: 1,
+      });
+      expect(withBaseline.findings.find((f) => f.ruleId === 'OG-01')?.baselineStatus).toBe(
+        'active'
+      );
+      expect(withBaseline.findings.find((f) => f.ruleId === 'OG-02')?.baselineStatus).toBe(
+        'baselined'
+      );
+      expect(withBaseline.findings.find((f) => f.ruleId === 'OG-03')?.baselineStatus).toBe(
+        'expired'
+      );
+      expect(withBaseline.findings.find((f) => f.ruleId === 'SEC-06')?.baselineStatus).toBe(
+        'forbidden'
+      );
+      expect(withBaseline.findings.find((f) => f.ruleId === 'OG-04')?.baselineStatus).toBe(
+        'expired'
+      );
+      expect(
+        withBaseline.findings.find((f) => f.ruleId === 'OG-05')?.baselineStatus
+      ).toBeUndefined();
+      expect(withBaseline.warnings.some((w) => w.includes('malformed baseline'))).toBe(true);
+      expect(withBaseline.warnings.some((w) => w.includes('forbidden CRITICAL/SEC-*'))).toBe(true);
+
+      // Clean valid baseline with invalid date parses as expired without warnings
+      writeRel(
+        handle.dir,
+        '.agents/sarif-baseline.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          entries: [
+            {
+              fingerprint: fpBaselined,
+              rule_id: 'OG-02',
+              severity: 'MEDIUM',
+              owner: 'team-qa',
+              reason: 'Bad date fallback',
+              created_at: 'invalid-date',
+              expires_at: 'invalid-date',
+            },
+          ],
+        })
+      );
+      const badDateRes = loadSarifSummary(handle.dir, { nowMs });
+      expect(badDateRes.mode).toBe('nominal');
+      expect(badDateRes.baseline?.expiredCount).toBe(1);
+
+      // Duplicate keys -> degraded
+      writeRel(
+        handle.dir,
+        '.agents/sarif-baseline.json',
+        '{"schema_version":"1.0","schema_version":"1.0","entries":[]}'
+      );
+      const dupRes = loadSarifSummary(handle.dir, { nowMs });
+      expect(dupRes.mode).toBe('degraded');
+      expect(dupRes.baseline?.present).toBe(false);
+      expect(dupRes.warnings.some((w) => w.includes('Duplicate JSON key'))).toBe(true);
+
+      // Unsupported schema_version -> degraded
+      writeRel(
+        handle.dir,
+        '.agents/sarif-baseline.json',
+        JSON.stringify({ schema_version: '2.0', entries: [] })
+      );
+      const wrongVer = loadSarifSummary(handle.dir, { nowMs });
+      expect(wrongVer.mode).toBe('degraded');
+      expect(wrongVer.warnings.some((w) => w.includes('Invalid SARIF baseline'))).toBe(true);
+
+      // Symlinked baseline -> SEC-PATH-01 degraded
+      const outsideBaseline = path.join(handle.outsideDir, 'baseline.json');
+      fs.writeFileSync(
+        outsideBaseline,
+        JSON.stringify({ schema_version: '1.0', entries: [] }),
+        'utf8'
+      );
+      const blPath = path.join(handle.dir, '.agents', 'sarif-baseline.json');
+      fs.unlinkSync(blPath);
+      fs.symlinkSync(outsideBaseline, blPath);
+      const symRes = loadSarifSummary(handle.dir, { nowMs });
+      expect(symRes.mode).toBe('degraded');
+      expect(symRes.warnings.some((w) => w.includes('SEC-PATH-01'))).toBe(true);
+    } finally {
+      handle.cleanup();
+    }
+  });
+
+  it('REQ-002: reads optional .agents/.cache/mutation_summary.json (I8), detached .cosign.bundle (I1), and ci_gate_result mutation fields', () => {
+    const handle = createTempWorkspaces();
+    try {
+      // Virgin: absent mutation_summary and cosign sidecar keep mode=virgin
+      const virgin = loadWorkspaceState(handle.dir);
+      expect(virgin.mode).toBe('virgin');
+      expect(virgin.mutationSummary).toBeNull();
+      expect(virgin.cosignSidecar).toEqual({
+        present: false,
+        validBundle: false,
+        bundlePath: null,
+      });
+
+      // Nominal: valid mutation_summary.json + valid DSSE .cosign.bundle + ci_gate_result mutation fields
+      writeRel(
+        handle.dir,
+        '.agents/.cache/mutation_summary.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          generated_at_utc: '2026-12-16T12:00:00Z',
+          mutation_mode: 'incremental',
+          mutation_msi_pct: 91.234,
+          status: 'PASSED',
+          scope_files: ['src/a.ts', 'src/b.ts'],
+        })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        JSON.stringify({
+          mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+          dsseEnvelope: {
+            payload: 'e30=',
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [],
+          },
+        })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/ci_gate_result.json',
+        JSON.stringify({
+          schema_version: '1.0.0',
+          provider: 'github',
+          tier: 'enterprise',
+          lang: 'en',
+          verdict: 'PASS',
+          exit_code: 0,
+          blast_plan_tier: 'diff',
+          estimated_savings_pct: 40,
+          graph: 'fresh',
+          skipped_gates: 0,
+          sarif_path: '.agents/.cache/sarif/qa.sarif',
+          verdict_sha: 'a'.repeat(64),
+          exports: '',
+          mutation_msi_pct: 91.23,
+          mutation_mode: 'incremental',
+        })
+      );
+      const nom = loadWorkspaceState(handle.dir);
+      expect(nom.mode).toBe('nominal');
+      expect(nom.mutationSummary).toEqual({
+        mode: 'incremental',
+        msiPct: 91.23,
+        status: 'PASSED',
+        scopeFilesCount: 2,
+      });
+      expect(nom.cosignSidecar).toEqual({
+        present: true,
+        validBundle: true,
+        bundlePath: '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+      });
+      expect(nom.ciGateResult?.mutation_msi_pct).toBeCloseTo(91.23, 2);
+      expect(nom.ciGateResult?.mutation_mode).toBe('incremental');
+
+      // Also accepts messageSignature cosign bundle & null msiPct (skipped)
+      writeRel(
+        handle.dir,
+        '.agents/.cache/mutation_summary.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          mutation_mode: 'skipped',
+          mutation_msi_pct: null,
+          status: 'SKIPPED',
+        })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        JSON.stringify({
+          mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+          messageSignature: {
+            messageDigest: { algorithm: 'SHA2_256', digest: 'abc' },
+            signature: 'sig',
+          },
+        })
+      );
+      const skippedNom = loadWorkspaceState(handle.dir);
+      expect(skippedNom.mode).toBe('nominal');
+      expect(skippedNom.mutationSummary).toEqual({
+        mode: 'skipped',
+        msiPct: null,
+        status: 'SKIPPED',
+        scopeFilesCount: 0,
+      });
+      expect(skippedNom.cosignSidecar?.validBundle).toBe(true);
+
+      // Degraded cases: unsupported schema_version, invalid mode/msi, missing cosign envelope, malformed JSON
+      writeRel(
+        handle.dir,
+        '.agents/.cache/mutation_summary.json',
+        JSON.stringify({ schema_version: '2.0', mutation_mode: 'full', mutation_msi_pct: 80 })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        JSON.stringify({ mediaType: 'empty' })
+      );
+      const deg1 = loadWorkspaceState(handle.dir);
+      expect(deg1.mode).toBe('degraded');
+      expect(deg1.mutationSummary).toBeNull();
+      expect(deg1.cosignSidecar?.present).toBe(true);
+      expect(deg1.cosignSidecar?.validBundle).toBe(false);
+      expect(deg1.warnings.some((w) => w.includes('Unsupported schema_version'))).toBe(true);
+      expect(deg1.warnings.some((w) => w.includes('Missing messageSignature'))).toBe(true);
+
+      writeRel(
+        handle.dir,
+        '.agents/.cache/mutation_summary.json',
+        JSON.stringify({ schema_version: '1.0', mutation_mode: 'bogus', mutation_msi_pct: 150 })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        '{ invalid json'
+      );
+      const deg2 = loadWorkspaceState(handle.dir);
+      expect(deg2.mode).toBe('degraded');
+      expect(deg2.warnings.some((w) => w.includes('Invalid mutation_mode'))).toBe(true);
+      expect(deg2.warnings.some((w) => w.includes('Invalid mutation_msi_pct'))).toBe(true);
+
+      writeRel(handle.dir, '.agents/.cache/mutation_summary.json', '{ invalid');
+      const deg3 = loadWorkspaceState(handle.dir);
+      expect(deg3.mode).toBe('degraded');
+      expect(deg3.mutationSummary).toBeNull();
+    } finally {
+      handle.cleanup();
+    }
+  });
 });

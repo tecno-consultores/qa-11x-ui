@@ -11,6 +11,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Agregado
+- **Particionado Solo-Lectura de Baseline SARIF (`SPEC-UI-V110 REQ-001`):** Se añadió `src/server/readers/sarifBaseline.ts` y se extendió `src/server/readers/sarifReader.ts` para leer `.agents/sarif-baseline.json` (`schema_version: "1.0"`) bajo contención `O_NOFOLLOW` `SEC-PATH-01` con rechazo de claves duplicadas, particionando hallazgos SARIF `2.1.0` por `partialFingerprints.primaryLocationLineHash` en `activeCount`, `baselinedCount`, `expiredCount` y `forbiddenCount` (`CRITICAL`/`SEC-03`/`04`/`06`/`10`) con píldoras bilingües EN/ES en `SarifPanel.vue`.
+- **Insignias Solo-Lectura de Mutación AST y Sidecar Cosign (`SPEC-UI-V110 REQ-002`):** Se añadió `src/server/readers/workspaceWave5.ts` y se extendió `src/server/readers/workspaceReader.ts` para leer `.agents/.cache/mutation_summary.json` (`I8`) y validar sobres JSON detached `.agents/artifacts/pr_verdict_attestation.json.cosign.bundle` (`I1`, `0` subprocesos, `0` red, `ATTESTATION_SEAL_KEYS` intacto), además de campos opcionales de mutación en `ci_gate_result.json`, renderizados en `GatesPanel.vue`.
+- **Cobertura de Regresión y Lab Wave 5 (`REQ-003`, `REQ-004`):** Co-evolución de Vitest (`33/33`, `99.23%` Stmts / `95.45%` Branch / `100%` Funcs / `99.21%` Lines), BATS + `kcov` rootless (`9/9`, `100.00%`), lab embebido `:ro` sobre MCP stdio real (`tests/lab/verify-lab.mjs` `0.70s` Zero-Footprint), Playwright + Axe WCAG 2.1 AA (`e2e/studio.e2e.mjs` y `tests/lab/verify-studio-lab.e2e.mjs`, `0` violaciones en Oscuro/Claro y EN/ES) y grafo Graphify AST actualizado (`graphify-out/graph.json`, `1036` nodos / `1994` aristas).
+
+### Cambiado
+- Actualización de `@sinfallas/qa-11x-ui` a `1.1.0` en `package.json`, `server.json`, `.antigravity-plugin/plugin.json`, `studioServer.ts`, `studioBridge.ts`, `messages.ts` y `architecture/qa-11x-ui.calm.json`, preservando `100%` el contrato `SEP-1865` congelado (`1` tool visible al modelo, `5` cargadores `app_*`, `4` pestañas, `_meta.ui.csp` vacío, `0` `v-html`, bundle único `dist/app/studio.html` `593.10 kB < 2 MiB`).
+
 ### Corregido
 - Excluido `.agents/artifacts/mutation_summary.json` (Wave 4 Paso 15 / `M46`) del autodescubrimiento forense `diagnose-session` en `src/server/readers/forensicsReader.ts` (`EXCLUDED_ARTIFACTS`, `I8`), evitando que artefactos de mutación disparen falsas advertencias forenses degradadas (`tests/server/readers.test.ts`).
 

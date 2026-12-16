@@ -11,6 +11,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Added
+- **Read-Only SARIF Baseline Partitioning (`SPEC-UI-V110 REQ-001`):** Added `src/server/readers/sarifBaseline.ts` and extended `src/server/readers/sarifReader.ts` to read optional `.agents/sarif-baseline.json` (`schema_version: "1.0"`) under `O_NOFOLLOW` `SEC-PATH-01` containment with duplicate-key rejection, partitioning SARIF `2.1.0` findings by `partialFingerprints.primaryLocationLineHash` into `activeCount`, `baselinedCount`, `expiredCount`, and `forbiddenCount` (`CRITICAL`/`SEC-03`/`04`/`06`/`10`) with bilingual EN/ES status pills in `SarifPanel.vue`.
+- **Read-Only AST Mutation Summary & Detached Cosign Sidecar Badges (`SPEC-UI-V110 REQ-002`):** Added `src/server/readers/workspaceWave5.ts` and extended `src/server/readers/workspaceReader.ts` to read optional `.agents/.cache/mutation_summary.json` (`I8`) and validate detached `.agents/artifacts/pr_verdict_attestation.json.cosign.bundle` JSON envelopes (`I1`, `0` subprocesses, `0` network, `ATTESTATION_SEAL_KEYS` untouched), plus optional `ci_gate_result.json` mutation fields, rendered in `GatesPanel.vue`.
+- **Wave 5 Regression & Lab Coverage (`REQ-003`, `REQ-004`):** Co-evolved Vitest (`33/33`, `99.23%` Stmts / `95.45%` Branch / `100%` Funcs / `99.21%` Lines), BATS + rootless `kcov` (`9/9`, `100.00%`), embedded `:ro` live MCP stdio lab (`tests/lab/verify-lab.mjs` `0.70s` Zero-Footprint), Playwright + Axe WCAG 2.1 AA (`e2e/studio.e2e.mjs` & `tests/lab/verify-studio-lab.e2e.mjs`, `0` violations across Dark/Light & EN/ES), and refreshed Graphify AST (`graphify-out/graph.json`, `1036` nodes / `1994` edges).
+
+### Changed
+- Bumped `@sinfallas/qa-11x-ui` to `1.1.0` across `package.json`, `server.json`, `.antigravity-plugin/plugin.json`, `studioServer.ts`, `studioBridge.ts`, `messages.ts`, and `architecture/qa-11x-ui.calm.json`, preserving `100%` of the frozen `SEP-1865` contract (`1` model tool, `5` `app_*` loaders, `4` tabs, empty `_meta.ui.csp`, `0` `v-html`, single-file `dist/app/studio.html` `593.10 kB < 2 MiB`).
+
 ### Fixed
 - Excluded `.agents/artifacts/mutation_summary.json` (Wave 4 Step 15 / `M46`) from automatic `diagnose-session` forensic candidate discovery in `src/server/readers/forensicsReader.ts` (`EXCLUDED_ARTIFACTS`, `I8`), preventing non-forensic mutation artifacts from ever triggering degraded forensic warnings (`tests/server/readers.test.ts`).
 

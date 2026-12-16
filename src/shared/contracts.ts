@@ -22,6 +22,31 @@ export type ForensicSeverity = 'INFO' | 'MEDIUM' | 'HIGH';
 
 export type SarifSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
+export type SarifBaselineStatus = 'active' | 'baselined' | 'expired' | 'forbidden';
+
+export type MutationMode = 'full' | 'incremental' | 'skipped';
+
+export interface SarifBaselineSummary {
+  readonly present: boolean;
+  readonly activeCount: number;
+  readonly baselinedCount: number;
+  readonly expiredCount: number;
+  readonly forbiddenCount: number;
+}
+
+export interface MutationSummaryInfo {
+  readonly mode: MutationMode;
+  readonly msiPct: number | null;
+  readonly status: string;
+  readonly scopeFilesCount: number;
+}
+
+export interface CosignSidecarInfo {
+  readonly present: boolean;
+  readonly validBundle: boolean;
+  readonly bundlePath: string | null;
+}
+
 export const STUDIO_RESOURCE_URI = 'ui://qa-11x/studio.html' as const;
 export const STUDIO_MIME_TYPE = 'text/html;profile=mcp-app' as const;
 export const STUDIO_TITLE = 'QA-11X Studio' as const;
@@ -115,6 +140,8 @@ export interface CiGateResultSummary {
   readonly sarif_path: string;
   readonly verdict_sha: string;
   readonly exports: string;
+  readonly mutation_msi_pct?: number | null;
+  readonly mutation_mode?: 'full' | 'incremental';
 }
 
 export interface LastScriptRunSummary {
@@ -152,6 +179,8 @@ export interface WorkspaceStatePayload {
   readonly certifyStages: readonly CertifyStageSummary[];
   readonly attestation: PrVerdictAttestationSummary | null;
   readonly ciGateResult: CiGateResultSummary | null;
+  readonly mutationSummary?: MutationSummaryInfo | null;
+  readonly cosignSidecar?: CosignSidecarInfo;
 }
 
 export interface WorkspaceListEntry {
@@ -262,6 +291,8 @@ export interface SarifFindingItem {
   readonly line: number;
   readonly message: string;
   readonly suppressed: boolean;
+  readonly fingerprint?: string;
+  readonly baselineStatus?: SarifBaselineStatus;
 }
 
 export interface SarifSummaryPayload {
@@ -278,6 +309,7 @@ export interface SarifSummaryPayload {
   readonly totalFindings: number;
   readonly totalPages: number;
   readonly findings: readonly SarifFindingItem[];
+  readonly baseline?: SarifBaselineSummary;
 }
 
 export interface StudioOpenPayload {
