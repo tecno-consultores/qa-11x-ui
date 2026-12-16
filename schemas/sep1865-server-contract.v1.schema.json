@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/sep1865-server-contract.v1.schema.json",
+  "title": "QA-11X Studio SEP-1865 Frozen Server & App Contract v1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "serverVersion",
+    "modelVisibleTools",
+    "appOnlyTools",
+    "resourceUri",
+    "resourceMimeType",
+    "csp",
+    "maxBundleBytes"
+  ],
+  "properties": {
+    "serverVersion": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+    "modelVisibleTools": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": { "const": "open_qa11x_studio" }
+    },
+    "appOnlyTools": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "string",
+        "enum": [
+          "app_list_workspaces",
+          "app_load_workspace_state",
+          "app_load_ast_graph",
+          "app_load_session_forensics",
+          "app_load_sarif_summary"
+        ]
+      }
+    },
+    "resourceUri": { "const": "ui://qa-11x/studio.html" },
+    "resourceMimeType": { "const": "text/html;profile=mcp-app" },
+    "csp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connectDomains", "resourceDomains", "frameDomains"],
+      "properties": {
+        "connectDomains": { "type": "array", "maxItems": 0 },
+        "resourceDomains": { "type": "array", "maxItems": 0 },
+        "frameDomains": { "type": "array", "maxItems": 0 }
+      }
+    },
+    "maxBundleBytes": { "type": "integer", "maximum": 2097152 }
+  }
+}

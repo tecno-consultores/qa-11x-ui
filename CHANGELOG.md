@@ -11,6 +11,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+### Added
+- Frozen Draft 2020-12 JSON Schemas under `schemas/`: `sep1865-server-contract.v1.schema.json` (`1` model-visible tool `open_qa11x_studio`, `5` `app_*` loaders, `ui://qa-11x/studio.html`, `text/html;profile=mcp-app`, explicit empty `_meta.ui.csp`, `< 2 MiB` bundle) and `antigravity-plugin.v1.schema.json`.
+- Offline `v1.0.0` contract-freeze test suite (`tests/server/v100-contract-freeze.test.ts`) verifying version parity across `package.json`, `server.json`, `.antigravity-plugin/plugin.json`, and live `InMemoryTransport` MCP contracts.
+
+### Changed
+- Graduated Milestone 3 (`v1.0.0`) across `package.json`, `server.json`, `.antigravity-plugin/plugin.json`, `studioServer.ts`, `studioBridge.ts`, `messages.ts`, and `architecture/qa-11x-ui.calm.json` (`dist/app/studio.html` `589.13 kB < 2 MiB`, `29/29` Vitest `99.17%` Stmts / `95.12%` Branch, `9/9` BATS `100%` `kcov`, `make qa-lab` `0.56s`, Playwright WCAG 2.1 AA `0` violations, `publish-mcp-dry` & `publish-mcp-registry-dry` certified).
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

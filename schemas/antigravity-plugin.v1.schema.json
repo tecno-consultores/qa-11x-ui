@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/antigravity-plugin.v1.schema.json",
+  "title": "QA-11X Studio Antigravity Plugin Manifest v1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "displayName",
+    "version",
+    "description",
+    "suggestedPrompts",
+    "author",
+    "homepage",
+    "repository"
+  ],
+  "properties": {
+    "name": { "const": "qa-11x-ui" },
+    "displayName": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+    "description": { "type": "string", "minLength": 1 },
+    "suggestedPrompts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "url": { "const": "https://qa-11x.tecnoconsultores.net/" }
+      }
+    },
+    "homepage": { "const": "https://github.com/tecno-consultores/qa-11x-ui" },
+    "repository": { "const": "https://github.com/tecno-consultores/qa-11x-ui" }
+  }
+}

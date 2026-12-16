@@ -13,7 +13,7 @@
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Estándar QA-11X):**
 > 1. Este archivo registra **únicamente hitos activos (`🚧 En Progreso`) y planificados (`⏳ Pendiente`)** para que mantenedores y agentes IA vean siempre las prioridades vigentes sin ruido histórico de tokens.
 > 2. Al alcanzar el `100%` en un hito, resume los entregables bajo `## [Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md) (y su par canónico `CHANGELOG.md`), y gradúalo fuera de `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Historial Entregado (`v0.1.0`, `v0.2.0`, `v0.3.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md) y `git log`.
+> 3. **Historial Entregado (`v0.1.0–v1.0.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md) y `git log`.
 
 ---
 
@@ -21,21 +21,14 @@
 
 | Hito | Alcance y Versión Objetivo | Prioridad, Ola y Dependencias | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Hito 3** | `v1.0.0` — Freeze de Contratos `SEP-1865` v1 y E2E Cross-Repo del Ecosistema | P2 · Ola 3 · Deps: `qa-11x-lab` `E2E-01`/`E2E-02` | ⏳ Pendiente | 0% |
+| **Backlog Post-`v1.0.0`** | `v1.1.0+` — Vistas Visuales Opcionales y Mantenimiento Aditivo | P3 · Opcional · Cero cambios con ruptura en `SEP-1865` v1 | ⏳ Pendiente | 0% |
 
 ---
 
-## ⏳ Hito 3: `v1.0.0` — Freeze de Contratos `SEP-1865` v1 y E2E Cross-Repo del Ecosistema
+## ⏳ Backlog Post-`v1.0.0` (Opcional / Pospuesto)
 
-### Entregables
-
-- [ ] Congelar los contratos servidor/app `SEP-1865` v1 (`open_qa11x_studio`, cargadores `visibility: ["app"]`, `ui://qa-11x/studio.html`, `text/html;profile=mcp-app`) y el manifiesto `.antigravity-plugin/plugin.json` con JSON Schemas versionados.
-- [ ] Certificar la integración viva solo-lectura por stdio dentro de `qa-11x-lab` `E2E-01` (`golden-chain-offline`) y `E2E-02` (`adversarial-chain-fail-closed`), verificando Zero-Footprint byte a byte sobre todos los workspaces observados `:ro`.
-
-### Criterios de Salida
-
-- `qa-11x-lab` `E2E-01` y `E2E-02` pasan con `QA_MAX_CONCURRENT_CONTAINERS=1` y `0` mutaciones en los repositorios hermanos.
-- Versión `v1.0.0` certificada localmente bajo `QA-GIT-GATE-01` (solo `git commit` local; cero auto-`git push` ni CI de despliegue).
+- [ ] Evaluar vista opcional de diff SARIF contra baseline únicamente si los emisores del núcleo incorporan dicho artefacto, manteniendo el bundle único `< 2 MiB` y `1` tool visible al modelo (`open_qa11x_studio`).
+- [ ] Seguir futuras extensiones de tema/idioma del host `SEP-1865` de forma estrictamente aditiva dentro de `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
 

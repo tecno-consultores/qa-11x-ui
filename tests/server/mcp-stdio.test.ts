@@ -48,7 +48,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
       appHtmlPath: fakeHtml,
     });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    const client = new Client({ name: 'qa-unit-client', version: '0.3.0' });
+    const client = new Client({ name: 'qa-unit-client', version: '1.0.0' });
 
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
@@ -156,7 +156,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
     const virginWs = createTempWorkspaces();
     const virginServer = createStudioServer({ defaultWorkspace: virginWs.dir });
     const [cv, sv] = InMemoryTransport.createLinkedPair();
-    const clientV = new Client({ name: 'qa-unit-virgin', version: '0.3.0' });
+    const clientV = new Client({ name: 'qa-unit-virgin', version: '1.0.0' });
     await Promise.all([virginServer.connect(sv), clientV.connect(cv)]);
     try {
       const openVirgin = await clientV.callTool({ name: 'open_qa11x_studio', arguments: {} });
@@ -191,7 +191,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
       appHtmlPath: path.join(degWs.dir, 'does-not-exist.html'),
     });
     const [c2, s2] = InMemoryTransport.createLinkedPair();
-    const client2 = new Client({ name: 'qa-unit-client-2', version: '0.3.0' });
+    const client2 = new Client({ name: 'qa-unit-client-2', version: '1.0.0' });
     await Promise.all([missingHtmlServer.connect(s2), client2.connect(c2)]);
     try {
       const openBlocked = await client2.callTool({ name: 'open_qa11x_studio', arguments: {} });
@@ -216,7 +216,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
     expect(helpOut).toContain('qa-11x-ui');
     expect(helpOut).toContain('--stdio');
     const verOut = execFileSync(process.execPath, [serverEntry, '--version'], { encoding: 'utf8' });
-    expect(verOut.trim()).toBe('qa-11x-ui 0.3.0');
+    expect(verOut.trim()).toBe('qa-11x-ui 1.0.0');
 
     handle = createTempWorkspaces();
     populateNominalWorkspace(handle.dir);
@@ -226,7 +226,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
       args: [serverEntry, '--workspace', handle.dir, '--stdio'],
       stderr: 'pipe',
     });
-    const client = new Client({ name: 'qa-stdio-client', version: '0.3.0' });
+    const client = new Client({ name: 'qa-stdio-client', version: '1.0.0' });
     await client.connect(transport);
 
     try {

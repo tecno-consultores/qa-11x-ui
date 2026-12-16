@@ -13,7 +13,7 @@
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
 > 1. This file tracks **only active (`🚧 In Progress`) and planned (`⏳ Pending`) milestones** so maintainers and AI agents always see current priorities without historical token bloat.
 > 2. Once a milestone reaches `100%`, summarize deliverables under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) (and its mirror `CHANGELOG.es.md`) and graduate it out of `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Delivered History (`v0.1.0`, `v0.2.0`, `v0.3.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), and `git log`.
+> 3. **Delivered History (`v0.1.0–v1.0.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), and `git log`.
 
 ---
 
@@ -21,21 +21,14 @@
 
 | Milestone | Scope & Target Release | Priority, Wave & Dependencies | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Milestone 3** | `v1.0.0` — `SEP-1865` Contract Freeze v1 & Cross-Repo Ecosystem E2E | P2 · Wave 3 · Deps: `qa-11x-lab` `E2E-01`/`E2E-02` | ⏳ Pending | 0% |
+| **Post-`v1.0.0` Backlog** | `v1.1.0+` — Optional Post-v1 Visual Views & Additive Maintenance | P3 · Optional · Zero breaking changes to `SEP-1865` v1 | ⏳ Pending | 0% |
 
 ---
 
-## ⏳ Milestone 3: `v1.0.0` — `SEP-1865` Contract Freeze v1 & Cross-Repo Ecosystem E2E
+## ⏳ Post-`v1.0.0` Backlog (Optional / Deferred)
 
-### Deliverables
-
-- [ ] Freeze `SEP-1865` v1 server/app contracts (`open_qa11x_studio`, `visibility: ["app"]` loaders, `ui://qa-11x/studio.html`, `text/html;profile=mcp-app`) and `.antigravity-plugin/plugin.json` with versioned JSON Schemas.
-- [ ] Certify live read-only stdio integration inside `qa-11x-lab` `E2E-01` (`golden-chain-offline`) and `E2E-02` (`adversarial-chain-fail-closed`), verifying byte-for-byte Zero-Footprint across all `:ro` observed workspaces.
-
-### Exit Criteria
-
-- `qa-11x-lab` `E2E-01` and `E2E-02` pass with `QA_MAX_CONCURRENT_CONTAINERS=1` and `0` mutations across sibling repositories.
-- Release `v1.0.0` certified locally under `QA-GIT-GATE-01` (local `git commit` only; zero auto-`git push` or deploy CI).
+- [ ] Evaluate optional SARIF baseline diff UI only if core emitters add baseline diff artifacts while keeping single-file bundle `< 2 MiB` and `1` model-visible tool (`open_qa11x_studio`).
+- [ ] Track future `SEP-1865` host theme/locale extensions strictly additively within `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
 
