@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Mandate #5 — Strict AI Token Economy (`QA-AI-TOKEN-ECON-01`, `tests/lab/verify-lab.mjs`):**
+  - Locked live MCP `tools/list` (`<= 4096 B`, `<= 160c` per tool, `<= 80c` per parameter) and AI doc budgets (`llms.txt <= 4096 B`, `AGENTS.md <= 8192 B`) with automated offline assertions inside `tests/lab/verify-lab.mjs`.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

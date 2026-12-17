@@ -11,6 +11,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Agregado
+- **Mandato #5 — Economía Estricta de Tokens para Agentes IA (`QA-AI-TOKEN-ECON-01`, `tests/lab/verify-lab.mjs`):**
+  - Blindados en vivo `tools/list` MCP (`<= 4096 B`, `<= 160c` por tool, `<= 80c` por parámetro) y presupuestos de docs IA (`llms.txt <= 4096 B`, `AGENTS.md <= 8192 B`) mediante aserciones automáticas offline en `tests/lab/verify-lab.mjs`.
+
 ## [1.1.0] - 2026-12-16
 
 ### Agregado

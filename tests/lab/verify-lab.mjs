@@ -88,9 +88,24 @@ async function runLiveStdioTrimodalSuite() {
   await client.connect(transport);
 
   try {
-    // 1. REQ-002: Tool visibility + SEP-1865 explicit empty _meta.ui.csp
-    const { tools } = await client.listTools();
+    // 1. REQ-002 & Mandate #5 (QA-AI-TOKEN-ECON-01): Tool visibility, lean tools/list & doc caps
+    const listRes = await client.listTools();
+    const { tools } = listRes;
     assertToolVisibility(tools);
+    const listBytes = Buffer.byteLength(JSON.stringify(listRes), 'utf8');
+    assert.ok(listBytes <= 4096, `QA-AI-TOKEN-ECON-01: tools/list ${listBytes} B > 4096 B`);
+    for (const tool of tools) {
+      assert.ok((tool.description ?? '').length <= 160, `tool ${tool.name} description > 160c`);
+      const props = tool.inputSchema?.properties ?? {};
+      for (const [pName, pDef] of Object.entries(props)) {
+        assert.ok(
+          (pDef?.description ?? '').length <= 80,
+          `param ${tool.name}.${pName} description > 80c`
+        );
+      }
+    }
+    assert.ok(fs.statSync(path.join(REPO_ROOT, 'llms.txt')).size <= 4096, 'llms.txt > 4096 B');
+    assert.ok(fs.statSync(path.join(REPO_ROOT, 'AGENTS.md')).size <= 8192, 'AGENTS.md > 8192 B');
 
     const resource = await client.readResource({ uri: 'ui://qa-11x/studio.html' });
     const first = resource.contents[0];
