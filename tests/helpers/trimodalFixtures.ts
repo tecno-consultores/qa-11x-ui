@@ -270,7 +270,7 @@ export function populateNominalWorkspace(dir: string): void {
               locations: [
                 {
                   physicalLocation: {
-                    artifactLocation: { uri: 'file://src/handler.ts' },
+                    artifactLocation: { uri: 'src/handler.ts' },
                     region: { startLine: 42 },
                   },
                 },

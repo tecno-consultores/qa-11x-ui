@@ -9,6 +9,7 @@ coverage/
 .eslintcache
 .nyc_output/
 .stryker-tmp/
+StrykerOutput/
 *.tsbuildinfo
 
 # Playwright & QA Reports

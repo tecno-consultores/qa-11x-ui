@@ -15,7 +15,6 @@ import {
   isPlainRecord,
   parseJsonSafe,
   readContainedTextFile,
-  readFileNoFollow,
   readStringField,
   redactSensitiveText,
   resolveContainedFile,
@@ -52,6 +51,12 @@ const SOURCE_SCAN_EXTS = new Set([
 export const MAX_SOURCE_SCAN_FILES = 400;
 const MAX_SOURCE_SCAN_BYTES = 512 * 1024;
 const QA_IGNORE_MARKER = 'qa-11x-ignore';
+const FORBIDDEN_SARIF_KEYS = new Set(['snippet', 'contextRegion', 'contents', 'rendered']);
+const HEX64_LOWER_RE = /^[0-9a-f]{64}$/;
+const URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const LEADING_DOT_SLASH_RE = /^(?:\.\/)+/;
+const INVALID_SARIF_DOC_MSG = 'Invalid SARIF 2.1.0 document.';
+const UNKNOWN_ARTIFACT_FILE = 'unknown';
 const DIGITS_ONLY_RE = /^\d+$/;
 const DECIMAL_WITH_DOT_RE = /^\d+\.\d*$/;
 const LEADING_DOT_DEC_RE = /^\.\d+$/;
@@ -62,9 +67,39 @@ interface ParsedRuleMeta {
   readonly meta: RuleSeverityMeta;
 }
 
+interface ArtifactUriCheck {
+  readonly file: string;
+  readonly rejectedReason?: string;
+}
+
 interface ResultLocation {
   readonly file: string;
   readonly line: number;
+  readonly rejectedReason?: string;
+}
+
+interface FingerprintExtraction {
+  readonly fingerprint: string | undefined;
+  readonly invalid: boolean;
+}
+
+interface SarifDiscoveryResult {
+  readonly filesScanned: readonly string[];
+  readonly warnings: readonly string[];
+}
+
+interface SarifFileContext {
+  readonly workspaceRoot: string;
+  readonly relFile: string;
+  readonly acc: ParsedRunAccumulator;
+  readonly warnings: string[];
+  invalidFingerprints: number;
+}
+
+interface SarifRunContext {
+  readonly fileCtx: SarifFileContext;
+  readonly engine: string;
+  readonly ruleMap: ReadonlyMap<string, RuleSeverityMeta>;
 }
 
 interface SuppressionState {
@@ -77,10 +112,9 @@ interface IgnoreScanResult {
   readonly truncated: boolean;
 }
 
-interface ParsedSarifRuns {
-  readonly runs: unknown[] | null;
-  readonly error: string | null;
-}
+type ParsedSarifRuns =
+  | { readonly ok: true; readonly runs: readonly unknown[] }
+  | { readonly ok: false; readonly error: string };
 
 interface SafePagination {
   readonly page: number;
@@ -297,12 +331,80 @@ function readRegionStartLine(reg: Record<string, unknown> | null): number {
   return typeof raw === 'number' && raw >= 1 ? Math.trunc(raw) : 1;
 }
 
-function extractResultLocation(item: Record<string, unknown>): ResultLocation {
-  const phys = readPhysicalLocation(item);
+function decodeUriCandidate(rawUri: string): string | null {
+  try {
+    return decodeURIComponent(rawUri);
+  } catch {
+    return null;
+  }
+}
+
+function hasForbiddenUriPrefix(rawUri: string): boolean {
+  return rawUri.includes('\0') || URI_SCHEME_RE.test(rawUri);
+}
+
+function hasUnsafeUriSyntax(rawUri: string): string | null {
+  if (hasForbiddenUriPrefix(rawUri)) {
+    return 'URI scheme, drive prefix, or null byte forbidden';
+  }
+  return rawUri.replaceAll('\\', '/').startsWith('/') ? 'absolute path forbidden' : null;
+}
+
+function hasTraversalSegment(normalized: string): boolean {
+  return normalized.split('/').some((seg) => seg === '..');
+}
+
+function verifyArtifactContainment(workspaceRoot: string, normalized: string): ArtifactUriCheck {
+  try {
+    resolveContainedFile(workspaceRoot, normalized);
+  } catch {
+    return { file: UNKNOWN_ARTIFACT_FILE, rejectedReason: 'symlink or workspace escape' };
+  }
+  const clean = normalized.replace(LEADING_DOT_SLASH_RE, '');
+  return { file: clean || UNKNOWN_ARTIFACT_FILE };
+}
+
+function validateContainedArtifactUri(workspaceRoot: string, decodedUri: string): ArtifactUriCheck {
+  const syntaxErr = hasUnsafeUriSyntax(decodedUri);
+  if (syntaxErr) {
+    return { file: UNKNOWN_ARTIFACT_FILE, rejectedReason: syntaxErr };
+  }
+  const normalized = decodedUri.replaceAll('\\', '/');
+  if (hasTraversalSegment(normalized)) {
+    return { file: UNKNOWN_ARTIFACT_FILE, rejectedReason: 'path traversal segment forbidden' };
+  }
+  return verifyArtifactContainment(workspaceRoot, normalized);
+}
+
+function normalizeSafeArtifactUri(workspaceRoot: string, rawUri: string): ArtifactUriCheck {
+  const trimmed = rawUri.trim();
+  if (!trimmed) {
+    return { file: UNKNOWN_ARTIFACT_FILE };
+  }
+  const decoded = decodeUriCandidate(trimmed);
+  if (decoded === null) {
+    return { file: UNKNOWN_ARTIFACT_FILE, rejectedReason: 'malformed percent-encoding' };
+  }
+  return validateContainedArtifactUri(workspaceRoot, decoded);
+}
+
+function readRawArtifactUri(phys: Record<string, unknown> | null): string {
   const art = phys ? asObj(phys.artifactLocation) : null;
+  return art && typeof art.uri === 'string' ? art.uri : '';
+}
+
+function extractResultLocation(
+  item: Record<string, unknown>,
+  workspaceRoot: string
+): ResultLocation {
+  const phys = readPhysicalLocation(item);
   const reg = phys ? asObj(phys.region) : null;
-  const uri = art ? readStringField(art, 'uri', 'unknown') : 'unknown';
-  return { file: uri.replace(/^file:\/\//, ''), line: readRegionStartLine(reg) };
+  const safeUri = normalizeSafeArtifactUri(workspaceRoot, readRawArtifactUri(phys));
+  return {
+    file: redactSensitiveText(safeUri.file),
+    line: readRegionStartLine(reg),
+    ...(safeUri.rejectedReason ? { rejectedReason: safeUri.rejectedReason } : {}),
+  };
 }
 
 function isActiveSuppression(entry: Record<string, unknown>): boolean {
@@ -335,80 +437,150 @@ function extractResultMessage(item: Record<string, unknown>, ruleId: string): st
   return text || `SARIF finding (${ruleId})`;
 }
 
-function extractResultFingerprint(item: Record<string, unknown>): string | undefined {
-  const partials = asObj(item.partialFingerprints);
-  const rawHash = partials ? readStringField(partials, 'primaryLocationLineHash', '').trim() : '';
-  return rawHash ? rawHash.toLowerCase() : undefined;
+function validatePrimaryLineHash(rawVal: unknown): FingerprintExtraction {
+  if (typeof rawVal !== 'string') {
+    return { fingerprint: undefined, invalid: true };
+  }
+  const trimmed = rawVal.trim();
+  return HEX64_LOWER_RE.test(trimmed)
+    ? { fingerprint: trimmed, invalid: false }
+    : { fingerprint: undefined, invalid: true };
 }
 
-function recordSarifResult(
-  rawItem: unknown,
-  engine: string,
-  ruleMap: ReadonlyMap<string, RuleSeverityMeta>,
-  acc: ParsedRunAccumulator
-): void {
-  const item = asObj(rawItem);
-  if (!item) {
-    return;
+function extractResultFingerprint(item: Record<string, unknown>): FingerprintExtraction {
+  const partials = asObj(item.partialFingerprints);
+  if (!partials || !Object.prototype.hasOwnProperty.call(partials, 'primaryLocationLineHash')) {
+    return { fingerprint: undefined, invalid: false };
   }
-  const ruleId = readStringField(item, 'ruleId', 'unknown-rule');
-  const severity = resolveResultSeverity(item, ruleMap.get(ruleId));
-  const location = extractResultLocation(item);
-  const sup = inspectSuppressionState(item.suppressions);
-  const fingerprint = extractResultFingerprint(item);
+  return validatePrimaryLineHash(partials.primaryLocationLineHash);
+}
+
+function recordFindingCounters(
+  acc: ParsedRunAccumulator,
+  severity: SarifSeverity,
+  sup: SuppressionState
+): void {
   if (sup.suppressed) {
     acc.suppressionsCount += 1;
   } else {
     acc.severityCounts[severity] += 1;
   }
   acc.sarifQaIgnoreCount += sup.hasQaIgnore ? 1 : 0;
-  acc.findings.push({
+}
+
+function appendValidatedFinding(
+  item: Record<string, unknown>,
+  location: ResultLocation,
+  runCtx: SarifRunContext
+): void {
+  const ruleId = readStringField(item, 'ruleId', 'unknown-rule');
+  const severity = resolveResultSeverity(item, runCtx.ruleMap.get(ruleId));
+  const sup = inspectSuppressionState(item.suppressions);
+  const fpRes = extractResultFingerprint(item);
+  if (fpRes.invalid) {
+    runCtx.fileCtx.invalidFingerprints += 1;
+  }
+  recordFindingCounters(runCtx.fileCtx.acc, severity, sup);
+  runCtx.fileCtx.acc.findings.push({
     ruleId,
     severity,
-    engine,
+    engine: runCtx.engine,
     file: location.file,
     line: location.line,
     message: extractResultMessage(item, ruleId),
     suppressed: sup.suppressed,
-    ...(fingerprint ? { fingerprint } : {}),
+    ...(fpRes.fingerprint ? { fingerprint: fpRes.fingerprint } : {}),
   });
+}
+
+function recordSarifResult(rawItem: unknown, runCtx: SarifRunContext): void {
+  const item = asObj(rawItem);
+  if (!item) {
+    return;
+  }
+  const location = extractResultLocation(item, runCtx.fileCtx.workspaceRoot);
+  if (location.rejectedReason) {
+    runCtx.fileCtx.warnings.push(
+      `${runCtx.fileCtx.relFile}: SEC-PATH-01 rejected unsafe artifact URI (${location.rejectedReason}).`
+    );
+    return;
+  }
+  appendValidatedFinding(item, location, runCtx);
 }
 
 function ingestSarifRun(
   runObj: Record<string, unknown>,
   fallbackEngine: string,
-  acc: ParsedRunAccumulator
+  fileCtx: SarifFileContext
 ): void {
-  const engine = resolveEngineName(runObj, fallbackEngine);
-  const ruleMap = buildRuleMetaMap(runObj);
+  const runCtx: SarifRunContext = {
+    fileCtx,
+    engine: resolveEngineName(runObj, fallbackEngine),
+    ruleMap: buildRuleMetaMap(runObj),
+  };
   const results = Array.isArray(runObj.results) ? runObj.results : [];
   for (const rawItem of results) {
-    recordSarifResult(rawItem, engine, ruleMap, acc);
+    recordSarifResult(rawItem, runCtx);
   }
 }
 
-function listSarifFilesInDir(workspaceRoot: string, relDir: string): string[] {
-  try {
-    const dirAbs = resolveContainedFile(workspaceRoot, relDir);
-    if (!fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
-      return [];
+function isExistingDirectory(dirAbs: string): boolean {
+  return fs.existsSync(dirAbs) && fs.statSync(dirAbs).isDirectory();
+}
+
+function classifySarifDirEntry(
+  entry: fs.Dirent,
+  relDir: string,
+  warnings: string[]
+): string | null {
+  if (entry.isSymbolicLink()) {
+    warnings.push(`${relDir}/${entry.name}: Symlink rejected by SEC-PATH-01.`);
+    return null;
+  }
+  return entry.isFile() ? `${relDir}/${entry.name}` : null;
+}
+
+function collectDirSarifEntries(dirAbs: string, relDir: string, warnings: string[]): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
+    if (!entry.name.endsWith('.sarif')) {
+      continue;
     }
-    return fs
-      .readdirSync(dirAbs, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && !entry.isSymbolicLink() && entry.name.endsWith('.sarif'))
-      .map((entry) => `${relDir}/${entry.name}`);
+    const accepted = classifySarifDirEntry(entry, relDir, warnings);
+    if (accepted) {
+      files.push(accepted);
+    }
+  }
+  return files;
+}
+
+function listSarifFilesInDir(workspaceRoot: string, relDir: string, warnings: string[]): string[] {
+  let dirAbs: string;
+  try {
+    dirAbs = resolveContainedFile(workspaceRoot, relDir);
   } catch {
+    warnings.push(`${relDir}: Directory rejected by SEC-PATH-01.`);
     return [];
   }
+  if (!isExistingDirectory(dirAbs)) {
+    return [];
+  }
+  return collectDirSarifEntries(dirAbs, relDir, warnings);
 }
 
-function listSarifFiles(workspaceRoot: string): string[] {
-  const files = SARIF_DIRS.flatMap((relDir) => listSarifFilesInDir(workspaceRoot, relDir));
-  return files.sort((a, b) => a.localeCompare(b));
+function listSarifFiles(workspaceRoot: string): SarifDiscoveryResult {
+  const warnings: string[] = [];
+  const files = SARIF_DIRS.flatMap((relDir) =>
+    listSarifFilesInDir(workspaceRoot, relDir, warnings)
+  );
+  files.sort((a, b) => a.localeCompare(b));
+  warnings.sort((a, b) => a.localeCompare(b));
+  return { filesScanned: files, warnings };
 }
 
-function countMarkerLinesInFile(absPath: string): number {
-  const res = readFileNoFollow(absPath, MAX_SOURCE_SCAN_BYTES);
+function countMarkerLinesInFile(workspaceRoot: string, absPath: string): number {
+  const relPath = path.relative(workspaceRoot, absPath);
+  const res = readContainedTextFile(workspaceRoot, relPath, MAX_SOURCE_SCAN_BYTES);
   if (!res.ok || !res.content.toLowerCase().includes(QA_IGNORE_MARKER)) {
     return 0;
   }
@@ -472,30 +644,74 @@ function countWorkspaceQaIgnores(workspaceRoot: string): IgnoreScanResult {
   } catch {
     return { count: 0, truncated: false };
   }
-  const count = state.files.reduce((sum, file) => sum + countMarkerLinesInFile(file), 0);
+  const count = state.files.reduce(
+    (sum, file) => sum + countMarkerLinesInFile(workspaceRoot, file),
+    0
+  );
   return { count, truncated: state.truncated };
+}
+
+function findForbiddenKeyInArray(items: readonly unknown[]): string | null {
+  for (const item of items) {
+    const found = findForbiddenSarifKey(item);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function findForbiddenKeyInRecord(record: Record<string, unknown>): string | null {
+  for (const [key, value] of Object.entries(record)) {
+    if (FORBIDDEN_SARIF_KEYS.has(key)) {
+      return key;
+    }
+    const nested = findForbiddenSarifKey(value);
+    if (nested) {
+      return nested;
+    }
+  }
+  return null;
+}
+
+function findForbiddenSarifKey(node: unknown): string | null {
+  if (Array.isArray(node)) {
+    return findForbiddenKeyInArray(node);
+  }
+  return isPlainRecord(node) ? findForbiddenKeyInRecord(node) : null;
+}
+
+function isValidSarifRoot(value: unknown): value is { readonly runs: unknown[] } {
+  return isPlainRecord(value) && Array.isArray(value.runs);
 }
 
 function parseSarifRuns(rawContent: string): ParsedSarifRuns {
   const parsed = parseJsonSafe(rawContent);
   if (!parsed.ok) {
-    return { runs: null, error: parsed.message };
+    return { ok: false, error: parsed.message };
   }
-  if (!isPlainRecord(parsed.value) || !Array.isArray(parsed.value.runs)) {
-    return { runs: null, error: 'Invalid SARIF 2.1.0 document.' };
+  if (!isValidSarifRoot(parsed.value)) {
+    return { ok: false, error: INVALID_SARIF_DOC_MSG };
   }
-  return { runs: parsed.value.runs, error: null };
+  const forbiddenKey = findForbiddenSarifKey(parsed.value);
+  if (forbiddenKey) {
+    return {
+      ok: false,
+      error: `I4/SEC-06 policy violation: forbidden embedded source field '${forbiddenKey}' rejected.`,
+    };
+  }
+  return { ok: true, runs: parsed.value.runs };
 }
 
 function ingestParsedSarifRuns(
   runs: readonly unknown[],
   fallbackEngine: string,
-  acc: ParsedRunAccumulator
+  fileCtx: SarifFileContext
 ): void {
   for (const run of runs) {
     const runObj = asObj(run);
     if (runObj) {
-      ingestSarifRun(runObj, fallbackEngine, acc);
+      ingestSarifRun(runObj, fallbackEngine, fileCtx);
     }
   }
 }
@@ -511,33 +727,46 @@ function ingestSarifFile(
     warnings.push(`${relFile}: ${res.message}`);
     return;
   }
-  const { runs, error } = parseSarifRuns(res.content);
-  if (!runs) {
-    warnings.push(`${relFile}: ${error ?? 'Invalid SARIF 2.1.0 document.'}`);
+  const parsed = parseSarifRuns(res.content);
+  if (!parsed.ok) {
+    warnings.push(`${relFile}: ${parsed.error}`);
     return;
   }
-  ingestParsedSarifRuns(runs, path.basename(relFile, '.sarif'), acc);
+  const fileCtx: SarifFileContext = {
+    workspaceRoot,
+    relFile,
+    acc,
+    warnings,
+    invalidFingerprints: 0,
+  };
+  ingestParsedSarifRuns(parsed.runs, path.basename(relFile, '.sarif'), fileCtx);
+  if (fileCtx.invalidFingerprints > 0) {
+    warnings.push(
+      `${relFile}: Ignored ${fileCtx.invalidFingerprints} invalid primaryLocationLineHash fingerprint(s) (expected 64-hex lowercase).`
+    );
+  }
 }
 
 function loadCachedSarifSnapshot(workspaceRoot: string): CachedSarifSnapshot {
-  const filesScanned = listSarifFiles(workspaceRoot);
-  const sig = computeFilesSignature(workspaceRoot, filesScanned);
+  const discovery = listSarifFiles(workspaceRoot);
+  const fileSig = computeFilesSignature(workspaceRoot, discovery.filesScanned);
+  const sig = `${fileSig}|${discovery.warnings.join('|')}`;
   const hit = sarifSnapshotCache.get(workspaceRoot, sig);
   if (hit) {
     return hit;
   }
-  const warnings: string[] = [];
+  const warnings = [...discovery.warnings];
   const acc: ParsedRunAccumulator = {
     findings: [],
     severityCounts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
     suppressionsCount: 0,
     sarifQaIgnoreCount: 0,
   };
-  for (const relFile of filesScanned) {
+  for (const relFile of discovery.filesScanned) {
     ingestSarifFile(workspaceRoot, relFile, acc, warnings);
   }
   const snapshot: CachedSarifSnapshot = {
-    filesScanned,
+    filesScanned: discovery.filesScanned,
     findings: acc.findings,
     severityCounts: acc.severityCounts,
     suppressionsCount: acc.suppressionsCount,
@@ -592,7 +821,7 @@ export function loadSarifSummary(
   const baseline = loadSarifBaseline(workspaceRoot);
   const partitioned = applySarifBaseline(snapshot.findings, baseline, options.nowMs);
   const ignoreScan = countWorkspaceQaIgnores(workspaceRoot);
-  const warnings = [...snapshot.warnings, ...baseline.warnings];
+  const warnings = [...snapshot.warnings, ...baseline.warnings, ...partitioned.warnings];
   if (ignoreScan.truncated) {
     warnings.push(
       `qa-11x-ignore source scan truncated at ${MAX_SOURCE_SCAN_FILES}-file cap (qaIgnoreScanTruncated=true).`

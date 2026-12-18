@@ -24,7 +24,7 @@ export type SarifSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
 export type SarifBaselineStatus = 'active' | 'baselined' | 'expired' | 'forbidden';
 
-export type MutationMode = 'full' | 'incremental' | 'skipped';
+export type MutationMode = 'full' | 'incremental';
 
 export interface SarifBaselineSummary {
   readonly present: boolean;

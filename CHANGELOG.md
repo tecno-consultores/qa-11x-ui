@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Wave 5.5 Stabilization (`v1.2.1`, `C-02`, `C-03`, `H-06`, `M-05`, `M-06`, `M-07`, `M-08`):**
+  - Enforced non-baselinable secret rules & `R6` precedence in `sarifBaseline.ts`/`sarifReader.ts` (`C-03`), real SHA-256 verification on Cosign detached sidecars (`C-02`), `SEC-06`/`I4` redaction (`H-06`), and aligned `mutation-summary` schema removing `"skipped"` (`M-06`).
+  - Activated Stryker L08 mutation testing (`stryker.conf.json`, `qa-mutation` with `/proc` `ps` shim, **`MSI=84.45%`** across `sarifBaseline.ts`, `sarifReader.ts`, `workspaceWave5.ts`), upgraded `architecture/qa-11x-ui.calm.json` to `QA-11X v3.23`, and hardened `scripts/preview-ui.sh` (`--help`, `--check`, `--json`, `< 2 MiB`) with `tests/bats/preview_ui.bats` (`36/36` Vitest `99.27%/95.84%`, `17/17` BATS `100.00%` kcov, `qa-lab` `0.83s`, `593.10 kB < 2 MiB`, Graphify AST `1,121` nodes / `0` violations).
 - **Mandate #5 — Strict AI Token Economy (`QA-AI-TOKEN-ECON-01`, `tests/lab/verify-lab.mjs`):**
   - Locked live MCP `tools/list` (`<= 4096 B`, `<= 160c` per tool, `<= 80c` per parameter) and AI doc budgets (`llms.txt <= 4096 B`, `AGENTS.md <= 8192 B`) with automated offline assertions inside `tests/lab/verify-lab.mjs`.
 

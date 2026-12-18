@@ -398,11 +398,23 @@ async function runAdversarialMutants() {
       }),
       'utf8'
     );
+    const w5AttBytes = fs.readFileSync(
+      path.join(NOMINAL_DIR, '.agents', 'artifacts', 'pr_verdict_attestation.json')
+    );
+    fs.writeFileSync(
+      path.join(w5Dir, '.agents', 'artifacts', 'pr_verdict_attestation.json'),
+      w5AttBytes
+    );
+    const w5AttDigestB64 = crypto.createHash('sha256').update(w5AttBytes).digest('base64');
+    const w5SigB64 = Buffer.from('lab-synthetic-cosign-signature', 'utf8').toString('base64');
     fs.writeFileSync(
       path.join(w5Dir, '.agents', 'artifacts', 'pr_verdict_attestation.json.cosign.bundle'),
       JSON.stringify({
         mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
-        dsseEnvelope: { payload: 'e30=', payloadType: 'application/vnd.in-toto+json', signatures: [] },
+        messageSignature: {
+          messageDigest: { algorithm: 'SHA2_256', digest: w5AttDigestB64 },
+          signature: w5SigB64,
+        },
       }),
       'utf8'
     );
@@ -419,6 +431,41 @@ async function runAdversarialMutants() {
       assert.equal(w5Ws.structuredContent.mutationSummary.msiPct, 89.5);
       assert.equal(w5Ws.structuredContent.cosignSidecar.present, true);
       assert.equal(w5Ws.structuredContent.cosignSidecar.validBundle, true);
+
+      // Fail-closed M-06 mutant: mutation_mode='skipped' must be rejected (only full|incremental)
+      fs.writeFileSync(
+        path.join(w5Dir, '.agents', '.cache', 'mutation_summary.json'),
+        JSON.stringify({
+          schema_version: '1.0',
+          mutation_mode: 'skipped',
+          mutation_msi_pct: null,
+          status: 'SKIPPED',
+        }),
+        'utf8'
+      );
+      const w5SkippedMut = await w5Client.callTool({
+        name: 'app_load_workspace_state',
+        arguments: {},
+      });
+      assert.equal(w5SkippedMut.structuredContent.mode, 'degraded');
+      assert.equal(w5SkippedMut.structuredContent.mutationSummary, null);
+      assert.ok(
+        w5SkippedMut.structuredContent.warnings.some((w) => w.includes('Invalid mutation_mode')),
+        'M-06: skipped mutation_mode must emit Invalid mutation_mode warning'
+      );
+
+      // Fail-closed C-02 mutant: empty messageSignature must never validate
+      fs.writeFileSync(
+        path.join(w5Dir, '.agents', 'artifacts', 'pr_verdict_attestation.json.cosign.bundle'),
+        JSON.stringify({ messageSignature: {} }),
+        'utf8'
+      );
+      const w5BadCosign = await w5Client.callTool({
+        name: 'app_load_workspace_state',
+        arguments: {},
+      });
+      assert.equal(w5BadCosign.structuredContent.mode, 'degraded');
+      assert.equal(w5BadCosign.structuredContent.cosignSidecar.validBundle, false);
 
       const w5Sarif = await w5Client.callTool({ name: 'app_load_sarif_summary', arguments: {} });
       assert.equal(w5Sarif.structuredContent.baseline.present, true);

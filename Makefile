@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 # Canonical Rule Zero Makefile for qa-11x-ui (100% ephemeral non-root Docker)
 
-.PHONY: help deps build qa-lint qa-unit qa-bats qa-e2e qa-lab qa-lab-e2e qa-all qa-clean \
+.PHONY: help deps build qa-lint qa-unit qa-mutation qa-bats qa-e2e qa-lab qa-lab-e2e qa-all qa-clean \
 	publish-mcp publish-mcp-dry publish-mcp-registry publish-mcp-registry-dry \
 	lint unit bats e2e lab all clean
 
@@ -21,7 +21,8 @@ help:
 	@echo "  make build                    - Build single-file dist/app/studio.html + dist/server/index.js (offline)"
 	@echo "  make qa-lint                  - Run ESLint, Prettier, tsc, vue-tsc, UI hygiene, ShellCheck, shfmt & +x (offline)"
 	@echo "  make qa-unit                  - Run Vitest unit + MCP stdio protocol tests (>=95% cov, offline)"
-	@echo "  make qa-bats                  - Run BATS + rootless kcov (>=95%) on scripts/publicar-mcp.sh (offline)"
+	@echo "  make qa-mutation              - Run Stryker L08 mutation testing on security readers (MSI >=80%, offline)"
+	@echo "  make qa-bats                  - Run BATS + rootless kcov (>=95%) on scripts/publicar-mcp.sh & preview-ui.sh (offline)"
 	@echo "  make qa-e2e                   - Run Playwright + Axe WCAG 2.1 AA E2E suite at 1280x720 (offline)"
 	@echo "  make qa-lab                   - Run embedded offline lab (<60s live MCP stdio on :ro fixtures + Zero-Footprint)"
 	@echo "  make qa-lab-e2e               - Run embedded Playwright + Axe WCAG 2.1 AA lab on real fixture snapshots (offline)"
@@ -65,8 +66,13 @@ qa-unit: build
 	@$(COMPOSE_CMD) run --rm -T qa-ui bash -c 'pnpm --silent run test:unit && if [ -f coverage/lcov.info ]; then cp coverage/lcov.info .agents/.cache/coverage/qa-11x-ui.info; fi'
 	@echo "✔ [QA-Unit] Unit, component & MCP stdio protocol suites green."
 
+qa-mutation: build
+	@echo "👽 [QA-Mutation] Running Stryker L08 mutation testing (MSI >= 80%, offline)..."
+	@$(COMPOSE_CMD) run --rm -T qa-ui bash -euo pipefail -c 'if ! command -v ps >/dev/null 2>&1; then mkdir -p /tmp/bin; printf "%s\n" "#!/bin/sh" "ppid=\"\"" "while [ \"\$$#\" -gt 0 ]; do case \"\$$1\" in --ppid) ppid=\"\$$2\"; shift 2 ;; *) shift ;; esac; done" "[ -n \"\$$ppid\" ] || exit 1; found=0" "for s in /proc/[0-9]*/status; do [ -r \"\$$s\" ] || continue; out=\"\$$(awk -v target=\"\$$ppid\" '\''/^Pid:/{p=\$$2} /^PPid:/{if(\$$2==target) print p}'\'' \"\$$s\")\"; if [ -n \"\$$out\" ]; then printf \"%s\\n\" \"\$$out\"; found=1; fi; done" "[ \"\$$found\" -eq 1 ]" >/tmp/bin/ps; chmod +x /tmp/bin/ps; export PATH="/tmp/bin:$$PATH"; fi; pnpm --silent run mutate'
+	@echo "✔ [QA-Mutation] Stryker mutation gate >= 80% MSI certified."
+
 qa-bats:
-	@echo "🦇 [QA-BATS] Running BATS-core + rootless kcov (>=95%) on scripts/publicar-mcp.sh (offline)..."
+	@echo "🦇 [QA-BATS] Running BATS-core + rootless kcov (>=95%) on scripts/publicar-mcp.sh & scripts/preview-ui.sh (offline)..."
 	@mkdir -p .agents/.cache/coverage && chmod 0700 .agents/.cache .agents/.cache/coverage
 	@$(COMPOSE_CMD) run --rm -T qa-bash bash -euo pipefail -c '\
 		kcov_out=/tmp/kcov-out; rm -rf "$$kcov_out"; \
@@ -82,7 +88,7 @@ qa-bats:
 		env -u KCOV_BASH_XTRACEFD -u BASH_XTRACEFD -u BASH_ENV kcov \
 			--bash-dont-parse-binary-dir \
 			--bash-parse-files-in-dir=/app/scripts \
-			--include-path=/app/scripts/publicar-mcp.sh \
+			--include-path=/app/scripts/publicar-mcp.sh,/app/scripts/preview-ui.sh \
 			--exclude-pattern=/app/tests,/app/.agents,/app/.git,/tmp \
 			-l 80,95 "$$kcov_out" /tmp/run-bats.sh tests/bats/ >/tmp/bats-tap.log 2>/tmp/kcov-stderr.log || rc=$$?; \
 		cat /tmp/bats-tap.log; \

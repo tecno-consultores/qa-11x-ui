@@ -20,7 +20,8 @@ export const SARIF_BASELINE_REL = '.agents/sarif-baseline.json';
 const BASELINE_SCHEMA_VERSION = '1.0';
 const HEX64_RE = /^[0-9a-f]{64}$/;
 const MAX_TTL_MS = 90 * 86_400 * 1000;
-const FORBIDDEN_RULES = new Set(['SEC-03', 'SEC-04', 'SEC-06', 'SEC-10']);
+const FORBIDDEN_RULES = new Set(['SEC-03', 'SEC-04', 'SEC-06', 'SEC-10', 'OPS-SEC-001']);
+const FORBIDDEN_SECRET_PREFIXES: readonly string[] = ['GITLEAKS', 'TRUFFLEHOG'];
 
 export interface BaselineEntryRecord {
   readonly fingerprint: string;
@@ -40,12 +41,33 @@ export interface LoadedSarifBaseline {
 export interface PartitionedSarifResult {
   readonly findings: readonly SarifFindingItem[];
   readonly summary: SarifBaselineSummary;
+  readonly warnings: readonly string[];
+}
+
+function matchesForbiddenRuleToken(token: string): boolean {
+  if (FORBIDDEN_RULES.has(token)) {
+    return true;
+  }
+  return FORBIDDEN_SECRET_PREFIXES.some((prefix) => token.startsWith(prefix));
+}
+
+function extractBaseRuleToken(normRule: string): string {
+  const colonIdx = normRule.lastIndexOf(':');
+  return colonIdx >= 0 ? normRule.slice(colonIdx + 1) : normRule;
 }
 
 export function isForbiddenBaselineRuleOrSeverity(ruleId: string, severity: string): boolean {
-  const normSev = severity.trim().toUpperCase();
+  if (severity.trim().toUpperCase() === 'CRITICAL') {
+    return true;
+  }
   const normRule = ruleId.trim().toUpperCase();
-  return normSev === 'CRITICAL' || FORBIDDEN_RULES.has(normRule);
+  const baseRule = extractBaseRuleToken(normRule);
+  return matchesForbiddenRuleToken(normRule) || matchesForbiddenRuleToken(baseRule);
+}
+
+function isForbiddenSecretEngine(engine: string): boolean {
+  const normEngine = engine.trim().toUpperCase();
+  return FORBIDDEN_SECRET_PREFIXES.some((prefix) => normEngine.startsWith(prefix));
 }
 
 function isInvalidTtlRange(createdMs: number, expiresMs: number): boolean {
@@ -84,7 +106,7 @@ function emitEntryWarnings(invalidCount: number, forbiddenCount: number, warning
   }
   if (forbiddenCount > 0) {
     warnings.push(
-      `${SARIF_BASELINE_REL}: Detected ${forbiddenCount} forbidden CRITICAL/SEC-* entry(ies).`
+      `${SARIF_BASELINE_REL}: Detected ${forbiddenCount} forbidden CRITICAL/SEC-*/secret entry(ies).`
     );
   }
 }
@@ -156,7 +178,11 @@ function isEntryExpired(entry: BaselineEntryRecord, nowMs: number): boolean {
 }
 
 function isFindingForbidden(finding: SarifFindingItem, entry: BaselineEntryRecord): boolean {
-  return entry.forbidden || isForbiddenBaselineRuleOrSeverity(finding.ruleId, finding.severity);
+  return (
+    entry.forbidden ||
+    isForbiddenBaselineRuleOrSeverity(finding.ruleId, finding.severity) ||
+    isForbiddenSecretEngine(finding.engine)
+  );
 }
 
 function classifyFinding(
@@ -178,9 +204,21 @@ interface BaselineCounters {
   baselinedCount: number;
   expiredCount: number;
   forbiddenCount: number;
+  unwarnedForbiddenCount: number;
 }
 
-function incrementCounter(counters: BaselineCounters, status: SarifBaselineStatus): void {
+function recordForbiddenCounter(counters: BaselineCounters, unwarned: boolean): void {
+  counters.forbiddenCount += 1;
+  if (unwarned) {
+    counters.unwarnedForbiddenCount += 1;
+  }
+}
+
+function incrementCounter(
+  counters: BaselineCounters,
+  status: SarifBaselineStatus,
+  unwarnedForbidden: boolean
+): void {
   if (status === 'baselined') {
     counters.baselinedCount += 1;
     return;
@@ -190,10 +228,41 @@ function incrementCounter(counters: BaselineCounters, status: SarifBaselineStatu
     return;
   }
   if (status === 'forbidden') {
-    counters.forbiddenCount += 1;
+    recordForbiddenCounter(counters, unwarnedForbidden);
     return;
   }
   counters.activeCount += 1;
+}
+
+function isUnwarnedForbidden(
+  status: SarifBaselineStatus,
+  entry: BaselineEntryRecord | undefined
+): boolean {
+  return status === 'forbidden' && entry !== undefined && !entry.forbidden;
+}
+
+function annotateFinding(
+  item: SarifFindingItem,
+  entries: ReadonlyMap<string, BaselineEntryRecord>,
+  nowMs: number,
+  counters: BaselineCounters
+): SarifFindingItem {
+  if (item.suppressed) {
+    return item;
+  }
+  const entry = item.fingerprint ? entries.get(item.fingerprint) : undefined;
+  const status = classifyFinding(item, entry, nowMs);
+  incrementCounter(counters, status, isUnwarnedForbidden(status, entry));
+  return { ...item, baselineStatus: status };
+}
+
+function buildUnwarnedForbiddenWarnings(count: number): string[] {
+  if (count === 0) {
+    return [];
+  }
+  return [
+    `${SARIF_BASELINE_REL}: Rejected ${count} forbidden CRITICAL/SEC-*/secret finding(s) matched by fingerprint.`,
+  ];
 }
 
 export function applySarifBaseline(
@@ -211,6 +280,7 @@ export function applySarifBaseline(
         expiredCount: 0,
         forbiddenCount: 0,
       },
+      warnings: [],
     };
   }
   const counters: BaselineCounters = {
@@ -218,18 +288,19 @@ export function applySarifBaseline(
     baselinedCount: 0,
     expiredCount: 0,
     forbiddenCount: 0,
+    unwarnedForbiddenCount: 0,
   };
-  const annotated = findings.map((item) => {
-    if (item.suppressed) {
-      return item;
-    }
-    const entry = item.fingerprint ? baseline.entries.get(item.fingerprint) : undefined;
-    const status = classifyFinding(item, entry, nowMs);
-    incrementCounter(counters, status);
-    return { ...item, baselineStatus: status };
-  });
+  const { entries } = baseline;
+  const annotated = findings.map((item) => annotateFinding(item, entries, nowMs, counters));
   return {
     findings: annotated,
-    summary: { present: true, ...counters },
+    summary: {
+      present: true,
+      activeCount: counters.activeCount,
+      baselinedCount: counters.baselinedCount,
+      expiredCount: counters.expiredCount,
+      forbiddenCount: counters.forbiddenCount,
+    },
+    warnings: buildUnwarnedForbiddenWarnings(counters.unwarnedForbiddenCount),
   };
 }

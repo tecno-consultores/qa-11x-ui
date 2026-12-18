@@ -510,7 +510,7 @@ export function loadWorkspaceState(workspaceRoot: string): WorkspaceStatePayload
   const attParsed = parseAttestationOutcome(attRes, warnings);
   const ciParsed = parseCiGateOutcome(ciRes, warnings);
   const mutParsed = parseMutationSummaryOutcome(mutRes, warnings);
-  const cosignParsed = parseCosignSidecarOutcome(cosignRes, warnings);
+  const cosignParsed = parseCosignSidecarOutcome(cosignRes, attRes.rawText, warnings);
 
   return {
     workspaceName: redactSensitiveText(path.basename(workspaceRoot) || 'workspace'),

@@ -701,7 +701,7 @@ describe('StudioApp Vue 3 Components — REQ-003, REQ-004, REQ-007 Trimodal & In
     );
     expect(sarifNoExpired.find('[data-testid="baseline-forbidden-pill"]').exists()).toBe(false);
 
-    // GatesPanel: valid, invalid, absent Cosign sidecar & PASSED/FAILED/SKIPPED mutation summary
+    // GatesPanel: valid, invalid, absent Cosign sidecar & PASSED/FAILED/UNKNOWN mutation summary
     const gatesPass = mount(GatesPanel, { props: { state: snap.workspace, locale: 'en' } });
     expect(gatesPass.find('[data-testid="mutation-summary-card"]').exists()).toBe(true);
     expect(gatesPass.find('[data-testid="mutation-msi-badge"]').text()).toContain('91.5%');
@@ -730,21 +730,21 @@ describe('StudioApp Vue 3 Components — REQ-003, REQ-004, REQ-007 Trimodal & In
       'COSIGN SIDECAR INVÁLIDO'
     );
 
-    const gatesSkippedAbsent = mount(GatesPanel, {
+    const gatesNullMsiAbsent = mount(GatesPanel, {
       props: {
         locale: 'en',
         state: {
           ...snap.workspace,
-          mutationSummary: { mode: 'skipped', msiPct: null, status: 'SKIPPED', scopeFilesCount: 0 },
+          mutationSummary: { mode: 'full', msiPct: null, status: 'UNKNOWN', scopeFilesCount: 0 },
           cosignSidecar: { present: false, validBundle: false, bundlePath: null },
         },
       },
     });
-    expect(gatesSkippedAbsent.find('[data-testid="mutation-status-badge"]').classes()).toContain(
+    expect(gatesNullMsiAbsent.find('[data-testid="mutation-status-badge"]').classes()).toContain(
       'badge-info'
     );
-    expect(gatesSkippedAbsent.find('[data-testid="mutation-msi-badge"]').text()).toContain('N/A');
-    expect(gatesSkippedAbsent.find('[data-testid="cosign-sidecar-badge"]').text()).toContain(
+    expect(gatesNullMsiAbsent.find('[data-testid="mutation-msi-badge"]').text()).toContain('N/A');
+    expect(gatesNullMsiAbsent.find('[data-testid="cosign-sidecar-badge"]').text()).toContain(
       'NO COSIGN SIDECAR'
     );
   });

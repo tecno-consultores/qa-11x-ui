@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ import {
   DEFAULT_FORENSICS_CASE_REL,
   loadSessionForensics,
 } from '../../src/server/readers/forensicsReader.js';
+import { isForbiddenBaselineRuleOrSeverity } from '../../src/server/readers/sarifBaseline.js';
 import {
   clearSarifReaderCache,
   loadSarifSummary,
@@ -1079,8 +1081,182 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
     }
   });
 
-  it('REQ-002: reads optional .agents/.cache/mutation_summary.json (I8), detached .cosign.bundle (I1), and ci_gate_result mutation fields', () => {
+  it('C-03: rejects secret rules (gitleaks*, trufflehog*, OPS-SEC-001) and secret engines as non-baselinable fail-closed', () => {
+    expect(isForbiddenBaselineRuleOrSeverity('gitleaks-generic-api-key', 'MEDIUM')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('gitleaks:aws-access-token', 'LOW')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('trufflehog-github', 'HIGH')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('trufflehog:stripe', 'MEDIUM')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('OPS-SEC-001', 'HIGH')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('ops-11x:OPS-SEC-001', 'LOW')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('qa-11x:SEC-06', 'MEDIUM')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('ANY-RULE', 'CRITICAL')).toBe(true);
+    expect(isForbiddenBaselineRuleOrSeverity('OG-02', 'MEDIUM')).toBe(false);
+
+    const ws = createTempWorkspaces();
+    const fpGitleaks = '1'.repeat(64);
+    const fpTruffle = '2'.repeat(64);
+    const fpOpsSec = '3'.repeat(64);
+    const fpSpoofedEngine = '4'.repeat(64);
+    try {
+      clearSarifReaderCache();
+      writeRel(
+        ws.dir,
+        '.agents/.cache/sarif/secrets.sarif',
+        JSON.stringify({
+          version: '2.1.0',
+          runs: [
+            {
+              tool: { driver: { name: 'opengrep', rules: [] } },
+              results: [
+                {
+                  ruleId: 'gitleaks-generic-api-key',
+                  level: 'warning',
+                  message: { text: 'Synthetic gitleaks finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpGitleaks },
+                },
+                {
+                  ruleId: 'trufflehog-aws-key',
+                  level: 'warning',
+                  message: { text: 'Synthetic trufflehog finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpTruffle },
+                },
+                {
+                  ruleId: 'OPS-SEC-001',
+                  level: 'warning',
+                  message: { text: 'Synthetic ops secret finding' },
+                  partialFingerprints: { primaryLocationLineHash: fpOpsSec },
+                },
+              ],
+            },
+            {
+              tool: { driver: { name: 'gitleaks', rules: [] } },
+              results: [
+                {
+                  ruleId: 'aws-access-token',
+                  level: 'warning',
+                  message: { text: 'Secret engine finding with spoofed baseline rule_id' },
+                  partialFingerprints: { primaryLocationLineHash: fpSpoofedEngine },
+                },
+              ],
+            },
+          ],
+        })
+      );
+
+      // Baseline attempts to suppress all 4 (including spoofing rule_id for gitleaks engine)
+      writeRel(
+        ws.dir,
+        '.agents/sarif-baseline.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          entries: [
+            {
+              fingerprint: fpGitleaks,
+              rule_id: 'gitleaks-generic-api-key',
+              severity: 'MEDIUM',
+              owner: 'dev',
+              reason: 'Attempted secret baseline',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+            {
+              fingerprint: fpTruffle,
+              rule_id: 'trufflehog-aws-key',
+              severity: 'MEDIUM',
+              owner: 'dev',
+              reason: 'Attempted trufflehog baseline',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+            {
+              fingerprint: fpOpsSec,
+              rule_id: 'OPS-SEC-001',
+              severity: 'MEDIUM',
+              owner: 'dev',
+              reason: 'Attempted ops secret baseline',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+            {
+              fingerprint: fpSpoofedEngine,
+              rule_id: 'OG-99',
+              severity: 'MEDIUM',
+              owner: 'dev',
+              reason: 'Spoofed non-secret rule_id for gitleaks engine',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+          ],
+        })
+      );
+
+      const nowMs = Date.parse('2026-12-16T12:00:00Z');
+      const res = loadSarifSummary(ws.dir, { nowMs });
+      expect(res.mode).toBe('degraded');
+      expect(res.baseline).toEqual({
+        present: true,
+        activeCount: 0,
+        baselinedCount: 0,
+        expiredCount: 0,
+        forbiddenCount: 4,
+      });
+      for (const item of res.findings) {
+        expect(item.baselineStatus).toBe('forbidden');
+      }
+      expect(res.warnings.some((w) => w.includes('forbidden CRITICAL/SEC-*/secret'))).toBe(true);
+      expect(res.warnings.some((w) => w.includes('matched by fingerprint'))).toBe(true);
+
+      // Even if ONLY a spoofed baseline entry exists, engine match still degrades fail-closed
+      writeRel(
+        ws.dir,
+        '.agents/sarif-baseline.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          entries: [
+            {
+              fingerprint: fpSpoofedEngine,
+              rule_id: 'OG-99',
+              severity: 'MEDIUM',
+              owner: 'dev',
+              reason: 'Spoofed only',
+              created_at: '2026-12-01T00:00:00Z',
+              expires_at: '2027-02-01T00:00:00Z',
+            },
+          ],
+        })
+      );
+      const spoofedOnly = loadSarifSummary(ws.dir, { nowMs });
+      expect(spoofedOnly.mode).toBe('degraded');
+      expect(spoofedOnly.baseline?.forbiddenCount).toBe(1);
+      expect(spoofedOnly.warnings.some((w) => w.includes('matched by fingerprint'))).toBe(true);
+    } finally {
+      ws.cleanup();
+    }
+  });
+
+  it('REQ-002 & C-02: validates mutation_summary.json (I8), strict Cosign base64 + SHA-256 digest equality (I1), and ci_gate_result mutation fields', () => {
     const handle = createTempWorkspaces();
+    const attText = sealAttestationJson({
+      schema_version: 1,
+      generated_at_utc: '2026-12-16T12:00:00Z',
+      git_head_sha: 'a'.repeat(40),
+      git_tree_sha: 'b'.repeat(40),
+      worktree_clean: true,
+      manifest_sha256: null,
+      verdict: 'APTO PARA MERGE',
+      risk_level: 'BAJO',
+      changed_files: [],
+      ast_dependents: [],
+      qa_evidence_stages: ['unit'],
+      diff_coverage: { status: 'PASS', line_coverage_pct: 98.0, branch_coverage_pct: 96.0 },
+      release_gate: { decision: 'GO', scope: 'full' },
+      breaker_health: { blocked: false, max_streak: 0, total_oscillations: 0 },
+      blocking_reasons: [],
+    });
+    const attBytes = Buffer.from(attText, 'utf8');
+    const attSha256B64 = crypto.createHash('sha256').update(attBytes).digest('base64');
+    const attSha256Hex = crypto.createHash('sha256').update(attBytes).digest('hex');
+    const validSigB64 = Buffer.from('synthetic-valid-signature-bytes', 'utf8').toString('base64');
     try {
       // Virgin: absent mutation_summary and cosign sidecar keep mode=virgin
       const virgin = loadWorkspaceState(handle.dir);
@@ -1092,7 +1268,27 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
         bundlePath: null,
       });
 
-      // Nominal: valid mutation_summary.json + valid DSSE .cosign.bundle + ci_gate_result mutation fields
+      // Cosign bundle without target pr_verdict_attestation.json fails closed
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        JSON.stringify({
+          mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+          messageSignature: {
+            messageDigest: { algorithm: 'SHA2_256', digest: attSha256B64 },
+            signature: validSigB64,
+          },
+        })
+      );
+      const missingTarget = loadWorkspaceState(handle.dir);
+      expect(missingTarget.mode).toBe('degraded');
+      expect(missingTarget.cosignSidecar?.validBundle).toBe(false);
+      expect(missingTarget.warnings.some((w) => w.includes('pr_verdict_attestation.json'))).toBe(
+        true
+      );
+
+      // Nominal: target attestation + valid mutation_summary.json + valid DSSE .cosign.bundle + ci_gate_result mutation fields
+      writeRel(handle.dir, '.agents/artifacts/pr_verdict_attestation.json', attText);
       writeRel(
         handle.dir,
         '.agents/.cache/mutation_summary.json',
@@ -1111,9 +1307,9 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
         JSON.stringify({
           mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
           dsseEnvelope: {
-            payload: 'e30=',
+            payload: attBytes.toString('base64'),
             payloadType: 'application/vnd.in-toto+json',
-            signatures: [],
+            signatures: [{ sig: validSigB64 }],
           },
         })
       );
@@ -1154,15 +1350,37 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
       expect(nom.ciGateResult?.mutation_msi_pct).toBeCloseTo(91.23, 2);
       expect(nom.ciGateResult?.mutation_mode).toBe('incremental');
 
-      // Also accepts messageSignature cosign bundle & null msiPct (skipped)
+      // Also accepts DSSE in-toto Statement matching subject[].digest.sha256
+      const inTotoPayload = Buffer.from(
+        JSON.stringify({
+          _type: 'https://in-toto.io/Statement/v1',
+          subject: [{ name: 'pr_verdict_attestation.json', digest: { sha256: attSha256Hex } }],
+        }),
+        'utf8'
+      ).toString('base64');
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+        JSON.stringify({
+          mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+          dsseEnvelope: {
+            payload: inTotoPayload,
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [{ sig: validSigB64 }],
+          },
+        })
+      );
+      expect(loadWorkspaceState(handle.dir).cosignSidecar?.validBundle).toBe(true);
+
+      // Also accepts messageSignature cosign bundle matching actual SHA-256 & null msiPct (full)
       writeRel(
         handle.dir,
         '.agents/.cache/mutation_summary.json',
         JSON.stringify({
           schema_version: '1.0',
-          mutation_mode: 'skipped',
+          mutation_mode: 'full',
           mutation_msi_pct: null,
-          status: 'SKIPPED',
+          status: 'PASSED',
         })
       );
       writeRel(
@@ -1171,20 +1389,169 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
         JSON.stringify({
           mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
           messageSignature: {
-            messageDigest: { algorithm: 'SHA2_256', digest: 'abc' },
-            signature: 'sig',
+            messageDigest: { algorithm: 'SHA2_256', digest: attSha256B64 },
+            signature: validSigB64,
           },
         })
       );
-      const skippedNom = loadWorkspaceState(handle.dir);
-      expect(skippedNom.mode).toBe('nominal');
-      expect(skippedNom.mutationSummary).toEqual({
-        mode: 'skipped',
+      const fullNullNom = loadWorkspaceState(handle.dir);
+      expect(fullNullNom.mode).toBe('nominal');
+      expect(fullNullNom.mutationSummary).toEqual({
+        mode: 'full',
         msiPct: null,
-        status: 'SKIPPED',
+        status: 'PASSED',
         scopeFilesCount: 0,
       });
-      expect(skippedNom.cosignSidecar?.validBundle).toBe(true);
+      expect(fullNullNom.cosignSidecar?.validBundle).toBe(true);
+
+      // M-06 fail-closed: frozen mutation-summary.v1.schema.json allows ONLY full|incremental;
+      // mutation_mode='skipped' MUST fail closed with warning and null mutationSummary.
+      for (const skippedMsi of [null, 85.0]) {
+        writeRel(
+          handle.dir,
+          '.agents/.cache/mutation_summary.json',
+          JSON.stringify({
+            schema_version: '1.0',
+            mutation_mode: 'skipped',
+            mutation_msi_pct: skippedMsi,
+            status: 'SKIPPED',
+          })
+        );
+        const skippedDeg = loadWorkspaceState(handle.dir);
+        expect(skippedDeg.mode).toBe('degraded');
+        expect(skippedDeg.mutationSummary).toBeNull();
+        expect(skippedDeg.warnings.some((w) => w.includes('Invalid mutation_mode'))).toBe(true);
+      }
+
+      // Restore valid mutation_summary.json and verify ci_gate_result ignores skipped mutation_mode
+      writeRel(
+        handle.dir,
+        '.agents/.cache/mutation_summary.json',
+        JSON.stringify({
+          schema_version: '1.0',
+          mutation_mode: 'full',
+          mutation_msi_pct: null,
+          status: 'PASSED',
+        })
+      );
+      writeRel(
+        handle.dir,
+        '.agents/artifacts/ci_gate_result.json',
+        JSON.stringify({
+          schema_version: '1.0.0',
+          provider: 'github',
+          tier: 'enterprise',
+          lang: 'en',
+          verdict: 'PASS',
+          exit_code: 0,
+          blast_plan_tier: 'diff',
+          estimated_savings_pct: 40,
+          graph: 'fresh',
+          skipped_gates: 0,
+          sarif_path: '.agents/.cache/sarif/qa.sarif',
+          verdict_sha: 'a'.repeat(64),
+          exports: '',
+          mutation_mode: 'skipped',
+        })
+      );
+      expect(loadWorkspaceState(handle.dir).ciGateResult?.mutation_mode).toBeUndefined();
+
+      // Fail-closed Cosign mutants: empty envelopes, invalid base64, mismatched SHA-256, bad DSSE
+      const badSubjectPayload = Buffer.from(
+        JSON.stringify({ subject: [null, { digest: { sha256: 'bad' } }] }),
+        'utf8'
+      ).toString('base64');
+      const noSubjectPayload = Buffer.from(JSON.stringify({ notSubject: true }), 'utf8').toString(
+        'base64'
+      );
+      const invalidBundles: readonly Record<string, unknown>[] = [
+        { messageSignature: {} },
+        { messageSignature: { signature: validSigB64 } },
+        { messageSignature: { signature: 123, messageDigest: {} } },
+        {
+          messageSignature: {
+            signature: '!!!invalid-b64!!!',
+            messageDigest: { algorithm: 'SHA2_256', digest: attSha256B64 },
+          },
+        },
+        {
+          messageSignature: {
+            signature: 'AB==',
+            messageDigest: { algorithm: 'SHA2_256', digest: attSha256B64 },
+          },
+        },
+        {
+          messageSignature: {
+            signature: validSigB64,
+            messageDigest: { algorithm: 'MD5', digest: attSha256B64 },
+          },
+        },
+        {
+          messageSignature: {
+            signature: validSigB64,
+            messageDigest: {
+              algorithm: 'SHA2_256',
+              digest: Buffer.from('short', 'utf8').toString('base64'),
+            },
+          },
+        },
+        {
+          messageSignature: {
+            signature: validSigB64,
+            messageDigest: {
+              algorithm: 'SHA2_256',
+              digest: crypto.createHash('sha256').update('tampered').digest('base64'),
+            },
+          },
+        },
+        { dsseEnvelope: {} },
+        {
+          dsseEnvelope: {
+            payload: attBytes.toString('base64'),
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [],
+          },
+        },
+        {
+          dsseEnvelope: {
+            payload: attBytes.toString('base64'),
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [{ sig: '' }],
+          },
+        },
+        {
+          dsseEnvelope: {
+            payload: Buffer.from('not-json-mismatch', 'utf8').toString('base64'),
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [{ sig: validSigB64 }],
+          },
+        },
+        {
+          dsseEnvelope: {
+            payload: badSubjectPayload,
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [{ sig: validSigB64 }],
+          },
+        },
+        {
+          dsseEnvelope: {
+            payload: noSubjectPayload,
+            payloadType: 'application/vnd.in-toto+json',
+            signatures: [{ sig: validSigB64 }],
+          },
+        },
+      ];
+      for (const badBundle of invalidBundles) {
+        writeRel(
+          handle.dir,
+          '.agents/artifacts/pr_verdict_attestation.json.cosign.bundle',
+          JSON.stringify(badBundle)
+        );
+        const badRes = loadWorkspaceState(handle.dir);
+        expect(badRes.mode).toBe('degraded');
+        expect(badRes.cosignSidecar?.present).toBe(true);
+        expect(badRes.cosignSidecar?.validBundle).toBe(false);
+      }
 
       // Degraded cases: unsupported schema_version, invalid mode/msi, missing cosign envelope, malformed JSON
       writeRel(
@@ -1226,6 +1593,318 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
       expect(deg3.mutationSummary).toBeNull();
     } finally {
       handle.cleanup();
+    }
+  });
+
+  it('H-06: enforces SEC-PATH-01 artifact URI & symlink containment, I4 forbidden keys, strict JSON duplicates, and 64-hex lowercase fingerprints in SARIF', () => {
+    const ws = createTempWorkspaces();
+    try {
+      clearSarifReaderCache();
+
+      // 1. SEC-PATH-01 artifact URIs: valid relative normalizations pass; traversal, absolute, file://, drive, null, malformed %, symlink fail closed
+      const outsideTarget = path.join(ws.outsideDir, 'secret.ts');
+      fs.writeFileSync(outsideTarget, 'export const secret = true;\n', 'utf8');
+      fs.mkdirSync(path.join(ws.dir, 'src'), { recursive: true });
+      fs.symlinkSync(outsideTarget, path.join(ws.dir, 'src', 'escape-link.ts'));
+      fs.symlinkSync(ws.outsideDir, path.join(ws.dir, 'src', 'ext-dir'));
+
+      const validFp = '0123456789abcdef'.repeat(4);
+      writeRel(
+        ws.dir,
+        '.agents/artifacts/sec-path-and-fp.sarif',
+        JSON.stringify({
+          version: '2.1.0',
+          runs: [
+            {
+              tool: { driver: { name: 'qa-11x-h06', rules: [] } },
+              results: [
+                {
+                  ruleId: 'OK-DOTSLASH',
+                  level: 'warning',
+                  message: { text: 'Valid relative path with ./ prefix' },
+                  partialFingerprints: { primaryLocationLineHash: validFp },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: './src/clean.ts' },
+                        region: { startLine: 10 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OK-BACKSLASH',
+                  level: 'note',
+                  message: { text: 'Valid relative path with backslash & empty dot' },
+                  partialFingerprints: { otherHash: 'ignored-other-key' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src\\nested\\file.ts' },
+                        region: { startLine: 4 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'OK-DOT-ONLY',
+                  level: 'note',
+                  message: { text: 'Dot-slash normalizes to unknown' },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: './' } } }],
+                },
+                {
+                  ruleId: 'BAD-TRAVERSAL',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: '../../etc/passwd' } } },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-ENCODED-TRAVERSAL',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: '%2e%2e/outside/secret.ts' } } },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-PERCENT',
+                  level: 'error',
+                  locations: [{ physicalLocation: { artifactLocation: { uri: '%E0%A4%A' } } }],
+                },
+                {
+                  ruleId: 'BAD-ABS',
+                  level: 'error',
+                  locations: [{ physicalLocation: { artifactLocation: { uri: '/etc/passwd' } } }],
+                },
+                {
+                  ruleId: 'BAD-FILE-SCHEME',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: 'file:///etc/passwd' } } },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-FILE-REL',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: 'file://src/handler.ts' } } },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-DRIVE',
+                  level: 'error',
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'C:\\Windows\\System32\\cmd.exe' },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-NULL',
+                  level: 'error',
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/a\0b.ts' } } }],
+                },
+                {
+                  ruleId: 'BAD-SYMLINK-FILE',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: 'src/escape-link.ts' } } },
+                  ],
+                },
+                {
+                  ruleId: 'BAD-SYMLINK-DIR',
+                  level: 'error',
+                  locations: [
+                    { physicalLocation: { artifactLocation: { uri: 'src/ext-dir/secret.ts' } } },
+                  ],
+                },
+                // Invalid primaryLocationLineHash variants: uppercase, short, non-hex, empty, non-string
+                {
+                  ruleId: 'FP-UPPER',
+                  level: 'warning',
+                  partialFingerprints: { primaryLocationLineHash: 'A'.repeat(64) },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/fp1.ts' } } }],
+                },
+                {
+                  ruleId: 'FP-SHORT',
+                  level: 'warning',
+                  partialFingerprints: { primaryLocationLineHash: 'abc123' },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/fp2.ts' } } }],
+                },
+                {
+                  ruleId: 'FP-NONHEX',
+                  level: 'warning',
+                  partialFingerprints: { primaryLocationLineHash: 'g'.repeat(64) },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/fp3.ts' } } }],
+                },
+                {
+                  ruleId: 'FP-EMPTY',
+                  level: 'warning',
+                  partialFingerprints: { primaryLocationLineHash: '' },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/fp4.ts' } } }],
+                },
+                {
+                  ruleId: 'FP-NONSTR',
+                  level: 'warning',
+                  partialFingerprints: { primaryLocationLineHash: 12345 },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'src/fp5.ts' } } }],
+                },
+              ],
+            },
+          ],
+        })
+      );
+
+      const res = loadSarifSummary(ws.dir);
+      expect(res.mode).toBe('degraded');
+      expect(res.findings.map((f) => f.ruleId)).toEqual([
+        'OK-DOTSLASH',
+        'OK-BACKSLASH',
+        'OK-DOT-ONLY',
+        'FP-UPPER',
+        'FP-SHORT',
+        'FP-NONHEX',
+        'FP-EMPTY',
+        'FP-NONSTR',
+      ]);
+      expect(res.findings.find((f) => f.ruleId === 'OK-DOTSLASH')?.file).toBe('src/clean.ts');
+      expect(res.findings.find((f) => f.ruleId === 'OK-DOTSLASH')?.fingerprint).toBe(validFp);
+      expect(res.findings.find((f) => f.ruleId === 'OK-BACKSLASH')?.file).toBe(
+        'src/nested/file.ts'
+      );
+      expect(res.findings.find((f) => f.ruleId === 'OK-DOT-ONLY')?.file).toBe('unknown');
+      for (const badFpRule of ['FP-UPPER', 'FP-SHORT', 'FP-NONHEX', 'FP-EMPTY', 'FP-NONSTR']) {
+        expect(res.findings.find((f) => f.ruleId === badFpRule)?.fingerprint).toBeUndefined();
+      }
+      expect(res.warnings.filter((w) => w.includes('SEC-PATH-01'))).toHaveLength(10);
+      expect(
+        res.warnings.some((w) => w.includes('Ignored 5 invalid primaryLocationLineHash'))
+      ).toBe(true);
+
+      // 2. Symlinked .sarif file & non-file entry under .agents/artifacts fail closed with SEC-PATH-01 warning
+      const outsideSarif = path.join(ws.outsideDir, 'outside.sarif');
+      fs.writeFileSync(outsideSarif, JSON.stringify({ version: '2.1.0', runs: [] }), 'utf8');
+      fs.symlinkSync(outsideSarif, path.join(ws.dir, '.agents', 'artifacts', 'escape.sarif'));
+      fs.mkdirSync(path.join(ws.dir, '.agents', 'artifacts', 'dir-named.sarif'), {
+        recursive: true,
+      });
+      const symSarif = loadSarifSummary(ws.dir);
+      expect(symSarif.mode).toBe('degraded');
+      expect(symSarif.filesScanned).not.toContain('.agents/artifacts/escape.sarif');
+      expect(symSarif.filesScanned).not.toContain('.agents/artifacts/dir-named.sarif');
+      expect(symSarif.warnings.some((w) => w.includes('escape.sarif: Symlink rejected'))).toBe(
+        true
+      );
+    } finally {
+      ws.cleanup();
+    }
+  });
+
+  it('H-06: rejects I4 forbidden source keys (snippet, contextRegion, contents, rendered) and nested duplicate JSON keys fail-closed in SARIF', () => {
+    const i4Cases: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+      [
+        'snippet',
+        {
+          version: '2.1.0',
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'I4-1',
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/a.ts' },
+                        region: { startLine: 1, snippet: { text: 'const secret = 1;' } },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      [
+        'contextRegion',
+        {
+          version: '2.1.0',
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'I4-2',
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/a.ts' },
+                        contextRegion: { startLine: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      [
+        'contents',
+        {
+          version: '2.1.0',
+          runs: [
+            {
+              artifacts: [{ location: { uri: 'src/a.ts' }, contents: { text: 'raw code' } }],
+              results: [],
+            },
+          ],
+        },
+      ],
+      [
+        'rendered',
+        {
+          version: '2.1.0',
+          runs: [
+            {
+              results: [{ ruleId: 'I4-4', message: { text: 'msg', rendered: 'raw' } }],
+            },
+          ],
+        },
+      ],
+    ];
+    for (const [forbiddenKey, payload] of i4Cases) {
+      const i4Ws = createTempWorkspaces();
+      try {
+        clearSarifReaderCache();
+        writeRel(i4Ws.dir, `.agents/artifacts/i4-${forbiddenKey}.sarif`, JSON.stringify(payload));
+        const i4Res = loadSarifSummary(i4Ws.dir);
+        expect(i4Res.mode).toBe('degraded');
+        expect(i4Res.findings).toEqual([]);
+        expect(
+          i4Res.warnings.some((w) => w.includes('I4/SEC-06') && w.includes(forbiddenKey))
+        ).toBe(true);
+      } finally {
+        i4Ws.cleanup();
+      }
+    }
+
+    // Nested & Unicode-escaped duplicate JSON keys in SARIF rejected by jsonStrict.ts
+    const dupWs = createTempWorkspaces();
+    try {
+      clearSarifReaderCache();
+      writeRel(
+        dupWs.dir,
+        '.agents/artifacts/nested-dup.sarif',
+        '{"version":"2.1.0","runs":[{"results":[{"ruleId":"A","\\u0072uleId":"B"}]}]}'
+      );
+      const dupRes = loadSarifSummary(dupWs.dir);
+      expect(dupRes.mode).toBe('degraded');
+      expect(dupRes.findings).toEqual([]);
+      expect(dupRes.warnings.some((w) => w.includes('Duplicate JSON key'))).toBe(true);
+    } finally {
+      dupWs.cleanup();
     }
   });
 });
