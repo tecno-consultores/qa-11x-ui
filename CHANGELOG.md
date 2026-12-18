@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
 ### Added
 - **Wave 5.5 Stabilization (`v1.2.1`, `C-02`, `C-03`, `H-06`, `M-05`, `M-06`, `M-07`, `M-08`):**
   - Enforced non-baselinable secret rules & `R6` precedence in `sarifBaseline.ts`/`sarifReader.ts` (`C-03`), real SHA-256 verification on Cosign detached sidecars (`C-02`), `SEC-06`/`I4` redaction (`H-06`), and aligned `mutation-summary` schema removing `"skipped"` (`M-06`).

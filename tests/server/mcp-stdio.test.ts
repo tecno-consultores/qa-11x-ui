@@ -216,7 +216,7 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
     expect(helpOut).toContain('qa-11x-ui');
     expect(helpOut).toContain('--stdio');
     const verOut = execFileSync(process.execPath, [serverEntry, '--version'], { encoding: 'utf8' });
-    expect(verOut.trim()).toBe('qa-11x-ui 1.1.0');
+    expect(verOut.trim()).toBe('qa-11x-ui 1.1.1');
 
     handle = createTempWorkspaces();
     populateNominalWorkspace(handle.dir);

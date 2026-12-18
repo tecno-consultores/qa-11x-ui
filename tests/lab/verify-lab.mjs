@@ -84,7 +84,7 @@ async function runLiveStdioTrimodalSuite() {
     args: [SERVER_ENTRY, '--roots', rootsArg, '--stdio'],
     stderr: 'pipe',
   });
-  const client = new Client({ name: 'qa-11x-ui-lab', version: '1.1.0' });
+  const client = new Client({ name: 'qa-11x-ui-lab', version: '1.1.1' });
   await client.connect(transport);
 
   try {
@@ -423,7 +423,7 @@ async function runAdversarialMutants() {
       args: [SERVER_ENTRY, '--workspace', w5Dir, '--stdio'],
       stderr: 'pipe',
     });
-    const w5Client = new Client({ name: 'qa-11x-ui-wave5', version: '1.1.0' });
+    const w5Client = new Client({ name: 'qa-11x-ui-wave5', version: '1.1.1' });
     await w5Client.connect(w5Tx);
     try {
       const w5Ws = await w5Client.callTool({ name: 'app_load_workspace_state', arguments: {} });

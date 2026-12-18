@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
 ### Agregado
 - **Estabilización Ola 5.5 (`v1.2.1`, `C-02`, `C-03`, `H-06`, `M-05`, `M-06`, `M-07`, `M-08`):**
   - Reforzadas reglas de secretos no ocultables en baseline y precedencia `R6` en `sarifBaseline.ts`/`sarifReader.ts` (`C-03`), verificación SHA-256 real sobre sidecars Cosign (`C-02`), redacción `SEC-06`/`I4` (`H-06`) y alineación del esquema `mutation-summary` eliminando `"skipped"` (`M-06`).
