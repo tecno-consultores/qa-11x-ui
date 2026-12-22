@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "scenario_id": "01-virgin-no-artifacts",
+  "mode": "virgin",
+  "reference_date": "2026-12-15",
+  "clock_phase": "t0",
+  "expected_exit": 0,
+  "required_rules": ["VIRGIN_MODE_OK"],
+  "forbidden_rules": ["CRASH"],
+  "runtime_assertions": {
+    "forbid_silent_skip": true,
+    "zero_footprint_sha256": true
+  },
+  "security_invariants": ["empty_workspace_zero_warnings"]
+}

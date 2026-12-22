@@ -135,7 +135,7 @@ function severityPrefix(sev: ForensicSeverity): string {
 
       <article class="card panel-stack">
         <div class="toolbar">
-          <h2 class="card-title" style="margin: 0; margin-right: auto">
+          <h2 class="card-title card-title-auto">
             {{ msg.forensicsFindingsTitle }} ({{ filteredFindings.length }}/{{
               forensics.findings.length
             }})

@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 
@@ -164,14 +165,77 @@ try {
   await page.fill('#sarif-search-input', 'SEC-PATH-01');
   assert.equal(await page.locator('#panel-sarif tbody tr').count(), 1);
 
-  // 7. Explicit Refresh button + zero console/page/network errors
+  // 7. Multi-viewport UI-11X-01 geometry sweep (375x667, 768x1024, 1440x900)
+  for (const vp of [
+    { width: 375, height: 667 },
+    { width: 768, height: 1024 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(vp);
+    const vpMetrics = await page.evaluate(() => {
+      const footer = document.querySelector('footer');
+      const main = document.querySelector('main');
+      const fStyle = footer ? getComputedStyle(footer) : null;
+      const fBox = footer?.getBoundingClientRect();
+      const mBox = main?.getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        footerPos: fStyle?.position ?? '',
+        footerCollides: fBox && mBox ? fBox.top < mBox.bottom - 1 : true,
+      };
+    });
+    assert.equal(vpMetrics.overflow, false, `Horizontal overflow at ${vp.width}x${vp.height}`);
+    assert.notEqual(vpMetrics.footerPos, 'fixed', `Footer fixed at ${vp.width}x${vp.height}`);
+    assert.equal(vpMetrics.footerCollides, false, `Footer collides main at ${vp.width}x${vp.height}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 8. Local 127.0.0.1 SEP-1865 host-iframe sandbox verification (strict SHA-256 CSP, 0 console/CSP errors)
+  const hostServer = http.createServer((reqObj, res) => {
+    if (reqObj.url === '/studio.html') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      });
+      res.end(html);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      '<!doctype html><html lang="en"><body><iframe id="qa11x-host-frame" src="/studio.html" sandbox="allow-scripts allow-same-origin" width="1280" height="720"></iframe></body></html>'
+    );
+  });
+  await new Promise((resolve) => hostServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const addr = hostServer.address();
+    const hostUrl = `http://127.0.0.1:${addr.port}/`;
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const hostPage = await hostCtx.newPage();
+    const hostErrors = [];
+    hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+    hostPage.on('console', (msg) => {
+      if (msg.type() === 'error') hostErrors.push(msg.text());
+    });
+    await hostPage.goto(hostUrl, { waitUntil: 'load' });
+    const frame = hostPage.frameLocator('#qa11x-host-frame');
+    await frame.locator('#panel-gates').waitFor({ state: 'visible' });
+    await frame.locator('#tab-ast').click();
+    await frame.locator('#ast-svg').waitFor({ state: 'visible' });
+    assert.deepEqual(hostErrors, [], `SEP-1865 host-iframe errors: ${hostErrors.join('; ')}`);
+    await hostCtx.close();
+  } finally {
+    await new Promise((resolve) => hostServer.close(resolve));
+  }
+
+  // 9. Explicit Refresh button + zero console/page/network errors
   await page.click('[data-testid="refresh-btn"]');
   assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);
   assert.deepEqual(failedRequests, [], `Failed network requests: ${failedRequests.join('; ')}`);
 
   process.stdout.write(
-    '✅ [Playwright + Axe WCAG 2.1 AA] All 4 tabs verified in Dark & Light + EN & ES at 1280x720 (0 violations, AST zoom/hops, 0 console/network errors)\n'
+    '✅ [Playwright + Axe WCAG 2.1 AA] All 4 tabs verified in Dark & Light + EN & ES across 3 viewports + SEP-1865 127.0.0.1 host-iframe (0 violations, 0 console/network errors)\n'
   );
 } finally {
   await browser.close();

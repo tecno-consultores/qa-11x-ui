@@ -356,10 +356,9 @@ onMounted(async () => {
     <main class="studio-main">
       <div
         v-if="bridgeError"
-        class="alert-banner"
+        class="alert-banner mb-12"
         role="alert"
         data-testid="bridge-error-banner"
-        style="margin-bottom: 12px"
       >
         <strong>{{ msg.bridgeErrorTitle }}</strong> {{ bridgeError }}
       </div>

@@ -256,10 +256,32 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
       });
       expect(first?.text).toContain('<!doctype html>');
       expect(first?.text).toContain('Content-Security-Policy');
+      expect(first?.text).toContain("script-src 'sha256-");
+      expect(first?.text).toContain("style-src 'sha256-");
+      expect(first?.text).not.toContain("'unsafe-inline'");
       expect(first?.text).toContain('<div id="app"></div>');
       expect(first?.text).not.toMatch(/<script\b[^>]*\bsrc=["']https?:\/\//i);
     } finally {
       await client.close();
+    }
+
+    // CON-12: QA11X_UI_APP_HTML / appHtmlPath outside allowed roots is rejected
+    const outsideHtml = path.join(handle.outsideDir, 'evil.html');
+    fs.writeFileSync(outsideHtml, '<html>evil</html>', 'utf8');
+    const badHtmlServer = createStudioServer({
+      defaultWorkspace: handle.dir,
+      appHtmlPath: outsideHtml,
+    });
+    const [cBad, sBad] = InMemoryTransport.createLinkedPair();
+    const clientBad = new Client({ name: 'qa-bad-html', version: '1.0.0' });
+    await Promise.all([badHtmlServer.connect(sBad), clientBad.connect(cBad)]);
+    try {
+      await expect(clientBad.readResource({ uri: STUDIO_RESOURCE_URI })).rejects.toThrow(
+        /SEC-PATH-01/
+      );
+    } finally {
+      await clientBad.close();
+      await badHtmlServer.close();
     }
   });
 });

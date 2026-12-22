@@ -615,6 +615,19 @@ body {
   color: var(--studio-text-secondary);
 }
 
+.mb-8 {
+  margin-bottom: 8px;
+}
+
+.mb-12 {
+  margin-bottom: 12px;
+}
+
+.card-title-auto {
+  margin: 0;
+  margin-right: auto;
+}
+
 @media (max-width: 960px) {
   .split-grid {
     grid-template-columns: 1fr;

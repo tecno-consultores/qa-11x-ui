@@ -67,6 +67,17 @@ function assertToolVisibility(tools) {
   ]);
 }
 
+function materializeNominalWorkspace() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa11x-ui-lab-nominal-'));
+  fs.cpSync(NOMINAL_DIR, tmpDir, { recursive: true });
+  const fixSrc = path.join(tmpDir, 'graphify-out', 'graph.fixture.json');
+  const graphDst = path.join(tmpDir, 'graphify-out', 'graph.json');
+  if (fs.existsSync(fixSrc)) {
+    fs.renameSync(fixSrc, graphDst);
+  }
+  return tmpDir;
+}
+
 function materializeDegradedWorkspace() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa11x-ui-lab-degraded-'));
   fs.cpSync(DEGRADED_DIR, tmpDir, { recursive: true });
@@ -77,8 +88,9 @@ function materializeDegradedWorkspace() {
 }
 
 async function runLiveStdioTrimodalSuite() {
+  const runtimeNominalDir = materializeNominalWorkspace();
   const runtimeDegradedDir = materializeDegradedWorkspace();
-  const rootsArg = [VIRGIN_DIR, NOMINAL_DIR, runtimeDegradedDir].join(path.delimiter);
+  const rootsArg = [VIRGIN_DIR, runtimeNominalDir, runtimeDegradedDir].join(path.delimiter);
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [SERVER_ENTRY, '--roots', rootsArg, '--stdio'],
@@ -147,7 +159,7 @@ async function runLiveStdioTrimodalSuite() {
     // 4. Nominal fixture: R1 valid attestation (manifest_sha256: null), ci_gate_result.json, R3 case.json, R6 SARIF, boundaries
     const nomWs = await client.callTool({
       name: 'app_load_workspace_state',
-      arguments: { workspace_path: NOMINAL_DIR },
+      arguments: { workspace_path: runtimeNominalDir },
     });
     assert.equal(nomWs.structuredContent.mode, 'nominal');
     assert.equal(nomWs.structuredContent.attestation.manifest_sha256, null);
@@ -159,7 +171,7 @@ async function runLiveStdioTrimodalSuite() {
 
     const nomDiag = await client.callTool({
       name: 'app_load_session_forensics',
-      arguments: { workspace_path: NOMINAL_DIR },
+      arguments: { workspace_path: runtimeNominalDir },
     });
     assert.equal(nomDiag.structuredContent.mode, 'nominal');
     assert.equal(nomDiag.structuredContent.sourceFile, '.agents/.cache/forensics/case.json');
@@ -169,7 +181,7 @@ async function runLiveStdioTrimodalSuite() {
 
     const nomSarif = await client.callTool({
       name: 'app_load_sarif_summary',
-      arguments: { workspace_path: NOMINAL_DIR },
+      arguments: { workspace_path: runtimeNominalDir },
     });
     assert.equal(nomSarif.structuredContent.mode, 'nominal');
     // R6: SEC-R6-OVERRIDE -> MEDIUM (beats 9.8), SEC-R6-INFO -> LOW, SEC-R6-SUPPRESSED -> suppressed
@@ -181,7 +193,7 @@ async function runLiveStdioTrimodalSuite() {
 
     const nomAst = await client.callTool({
       name: 'app_load_ast_graph',
-      arguments: { workspace_path: NOMINAL_DIR, selected_node_id: 'fn:api:openStudio', hop_depth: 2 },
+      arguments: { workspace_path: runtimeNominalDir, selected_node_id: 'fn:api:openStudio', hop_depth: 2 },
     });
     assert.equal(nomAst.structuredContent.mode, 'nominal');
     assert.equal(nomAst.structuredContent.hasBoundariesConfig, true);
@@ -233,6 +245,7 @@ async function runLiveStdioTrimodalSuite() {
     assert.equal(degAstPage2.structuredContent.nodes.length, 110);
   } finally {
     await client.close();
+    fs.rmSync(runtimeNominalDir, { recursive: true, force: true });
     fs.rmSync(runtimeDegradedDir, { recursive: true, force: true });
   }
 }

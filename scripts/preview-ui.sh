@@ -110,6 +110,9 @@ parse_args() {
 }
 
 ensure_bundle() {
+  if [ -L "${BUNDLE_FILE}" ]; then
+    emit_fail "QA-UI-003" "Refusing symlink bundle at ${BUNDLE_FILE} (SEC-PATH-01)" 1
+  fi
   if [ ! -f "${BUNDLE_FILE}" ] && [ "${SKIP_BUILD}" != "1" ]; then
     if [ "${JSON_OUTPUT}" != true ]; then
       printf 'Bundle %s missing; building offline via make build...\n' "${BUNDLE_FILE}" >&2
@@ -117,6 +120,9 @@ ensure_bundle() {
     if ! "${MAKE_BIN}" -C "${REPO_ROOT}" build >&2; then
       emit_fail "QA-UI-001" "Offline make build failed for ${BUNDLE_FILE}" 1
     fi
+  fi
+  if [ -L "${BUNDLE_FILE}" ]; then
+    emit_fail "QA-UI-003" "Refusing symlink bundle at ${BUNDLE_FILE} (SEC-PATH-01)" 1
   fi
   if [ ! -f "${BUNDLE_FILE}" ]; then
     emit_fail "QA-UI-001" "Bundle missing at ${BUNDLE_FILE} (QA_UI_SKIP_BUILD=${SKIP_BUILD})" 1
@@ -136,9 +142,14 @@ run_preview_server() {
   bundle_name="$(basename "${BUNDLE_FILE}")"
   current_uid="$(id -u)"
   current_gid="$(id -g)"
-  server_js='const http=require("node:http"),fs=require("node:fs"),file=process.env.QA_UI_BUNDLE_NAME||"studio.html",html=fs.readFileSync("/srv/"+file,"utf8");http.createServer((req,res)=>{if(req.url==="/"||req.url==="/studio.html"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html);return;}res.writeHead(404);res.end("Not Found");}).listen(4173,"0.0.0.0");'
+  server_js='const http=require("node:http"),fs=require("node:fs"),file=process.env.QA_UI_BUNDLE_NAME||"studio.html",html=fs.readFileSync("/srv/"+file,"utf8");const hdrs={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Frame-Options":"DENY","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Resource-Policy":"same-origin"};http.createServer((req,res)=>{if(req.url==="/"||req.url==="/studio.html"){res.writeHead(200,hdrs);res.end(html);return;}res.writeHead(404,{"X-Content-Type-Options":"nosniff"});res.end("Not Found");}).listen(4173,"0.0.0.0");'
   printf 'Serving QA-11X Studio standalone preview (read-only) at http://127.0.0.1:%s/studio.html\n' "${PREVIEW_PORT}"
   exec "${DOCKER_BIN}" run --rm --restart=no \
+    --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev \
+    --cpus=1 \
+    --memory=256m \
+    --pids-limit=128 \
     --cap-drop=ALL \
     --security-opt=no-new-privileges:true \
     -u "${current_uid}:${current_gid}" \

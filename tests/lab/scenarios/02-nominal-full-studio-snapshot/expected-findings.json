@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "scenario_id": "02-nominal-full-studio-snapshot",
+  "mode": "nominal",
+  "reference_date": "2026-12-15",
+  "clock_phase": "t_active",
+  "expected_exit": 0,
+  "required_rules": ["EXISTING_VERIFY_LAB_OK", "SHA256_CSP_ZERO_UNSAFE_INLINE", "NO_FIXTURE_GRAPH_JSON_POLLUTION"],
+  "forbidden_rules": ["UNSAFE_INLINE_CSP", "POLLUTED_GRAPH_JSON"],
+  "runtime_assertions": {
+    "forbid_silent_skip": true,
+    "zero_footprint_sha256": true
+  },
+  "security_invariants": ["con12_sha256_csp_zero_unsafe_inline", "con07_fixture_graph_tmp_only"]
+}

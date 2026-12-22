@@ -105,11 +105,11 @@ qa-e2e: build
 	@echo "✔ [QA-E2E] Playwright + Axe WCAG 2.1 AA (Dark & Light, EN & ES) green."
 
 qa-lab: build
-	@echo "🧪 [QA-Lab] Running embedded offline lab (<60s, live MCP stdio on :ro fixtures, Zero-Footprint)..."
+	@echo "🧪 [QA-Lab] Running embedded offline lab (QA-LAB-11X-STD, live MCP stdio on :ro fixtures, Zero-Footprint)..."
 	@docker run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true \
 		-u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e QA_OFFLINE=1 \
 		-v "$$(pwd):/app:ro" -w /app \
-		$(NODE_IMG) node tests/lab/verify-lab.mjs
+		$(NODE_IMG) node tests/lab/run-lab.mjs --json
 	@echo "✔ [QA-Lab] Embedded offline laboratory certified (Zero-Footprint, R3 & R6 green)."
 
 qa-lab-e2e: build

@@ -198,8 +198,8 @@ const cosignBadgeLabel = computed(() => {
     </div>
 
     <article v-if="state.ciGateResult" class="card" data-testid="ci-gate-card">
-      <div class="toolbar" style="margin-bottom: 8px">
-        <h2 class="card-title" style="margin: 0; margin-right: auto">{{ msg.ciGateTitle }}</h2>
+      <div class="toolbar mb-8">
+        <h2 class="card-title card-title-auto">{{ msg.ciGateTitle }}</h2>
         <span class="badge" :class="ciVerdictClass(state.ciGateResult.verdict)">
           {{ state.ciGateResult.verdict }}
         </span>
@@ -217,8 +217,8 @@ const cosignBadgeLabel = computed(() => {
     </article>
 
     <article v-if="state.mutationSummary" class="card" data-testid="mutation-summary-card">
-      <div class="toolbar" style="margin-bottom: 8px">
-        <h2 class="card-title" style="margin: 0; margin-right: auto">{{ msg.mutationTitle }}</h2>
+      <div class="toolbar mb-8">
+        <h2 class="card-title card-title-auto">{{ msg.mutationTitle }}</h2>
         <span
           class="badge"
           data-testid="mutation-status-badge"
@@ -305,8 +305,8 @@ const cosignBadgeLabel = computed(() => {
     </article>
 
     <article v-if="state.attestation" class="card">
-      <div class="toolbar" style="margin-bottom: 8px">
-        <h2 class="card-title" style="margin: 0; margin-right: auto">{{ msg.attestationTitle }}</h2>
+      <div class="toolbar mb-8">
+        <h2 class="card-title card-title-auto">{{ msg.attestationTitle }}</h2>
         <span
           class="badge"
           data-testid="attestation-integrity-badge"
@@ -323,12 +323,7 @@ const cosignBadgeLabel = computed(() => {
           {{ cosignBadgeLabel }}
         </span>
       </div>
-      <div
-        v-if="state.attestation.integrity === 'tampered'"
-        class="alert-banner"
-        role="alert"
-        style="margin-bottom: 8px"
-      >
+      <div v-if="state.attestation.integrity === 'tampered'" class="alert-banner mb-8" role="alert">
         {{ msg.tamperedAlert }}
       </div>
       <p class="mono">SHA-256: {{ state.attestation.attestation_sha256 || 'N/A' }}</p>

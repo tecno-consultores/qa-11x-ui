@@ -45,6 +45,14 @@ const REDACTION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{10,255}\b/g, REDACTED_SECRET],
   [/\b([a-z][a-z0-9+.-]*:\/\/[^:\s/@]+:)([^@\s/]+)(@)/gi, `$1${REDACTED_SECRET}$3`],
   [
+    /(["']?(?:token|api[_-]?key|secret|password|passwd|auth)["']?\s*[:=]\s*")([^"\r\n]{1,512})"/gi,
+    `$1${REDACTED_SECRET}"`,
+  ],
+  [
+    /(["']?(?:token|api[_-]?key|secret|password|passwd|auth)["']?\s*[:=]\s*')([^'\r\n]{1,512})'/gi,
+    `$1${REDACTED_SECRET}'`,
+  ],
+  [
     /((?:token|api[_-]?key|secret|password|passwd|auth)\s*[:=]\s*)([^\s,;'"`]+)/gi,
     `$1${REDACTED_SECRET}`,
   ],
@@ -301,16 +309,22 @@ export function readContainedTextFile(
 
 export function parseJsonSafe(rawText: string): JsonParseResult {
   try {
-    const parsed: unknown = JSON.parse(rawText, (key, value: unknown) =>
-      FORBIDDEN_JSON_KEYS.has(key) ? undefined : value
-    );
     const dupCheck = inspectValidJsonAst(rawText);
     if (!dupCheck.ok) {
+      if (dupCheck.depthExceeded) {
+        return {
+          ok: false,
+          message: 'JSON nesting depth exceeds maximum allowed limit (128).',
+        };
+      }
       return {
         ok: false,
         message: `Duplicate JSON key rejected: ${redactSensitiveText(dupCheck.duplicateKey)}`,
       };
     }
+    const parsed: unknown = JSON.parse(rawText, (key, value: unknown) =>
+      FORBIDDEN_JSON_KEYS.has(key) ? undefined : value
+    );
     return { ok: true, value: parsed };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Invalid JSON syntax.';

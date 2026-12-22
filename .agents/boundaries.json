@@ -1,0 +1,17 @@
+{
+  "rules_sets": [
+    {
+      "kind": "forbidden",
+      "rules": [
+        {
+          "source": "src/shared",
+          "forbidden": ["src/app", "src/server"]
+        },
+        {
+          "source": "src/app",
+          "forbidden": ["src/server"]
+        }
+      ]
+    }
+  ]
+}

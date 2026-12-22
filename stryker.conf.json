@@ -20,6 +20,9 @@
     "break": 80
   },
   "mutate": [
+    "src/server/security.ts",
+    "src/server/studioServer.ts",
+    "src/server/readers/astAnalysis.ts",
     "src/server/readers/sarifReader.ts",
     "src/server/readers/sarifBaseline.ts",
     "src/server/readers/workspaceWave5.ts",

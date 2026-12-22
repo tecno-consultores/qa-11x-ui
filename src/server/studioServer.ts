@@ -23,7 +23,14 @@ import { loadAstGraph } from './readers/astGraphReader.js';
 import { loadSessionForensics } from './readers/forensicsReader.js';
 import { loadSarifSummary } from './readers/sarifReader.js';
 import { loadWorkspaceState } from './readers/workspaceReader.js';
-import { redactSensitiveText, resolveAllowedRoots, resolveWorkspaceRoot } from './security.js';
+import {
+  isPathContained,
+  PathContainmentError,
+  readContainedTextFile,
+  redactSensitiveText,
+  resolveAllowedRoots,
+  resolveWorkspaceRoot,
+} from './security.js';
 
 export const STUDIO_SERVER_NAME = 'qa-11x-ui';
 export const STUDIO_SERVER_VERSION = '1.1.1';
@@ -71,13 +78,50 @@ function defaultStudioHtmlPath(): string {
   return path.resolve(serverDir, '..', 'app', 'studio.html');
 }
 
-function readStudioBundleHtml(htmlPath: string): string {
-  if (!fs.existsSync(htmlPath)) {
-    throw new Error(
-      `Studio single-file HTML bundle not found at ${htmlPath}. Run 'make build' first.`
+function collectAllowedHtmlRoots(allowedRoots: readonly string[]): string[] {
+  const candidates = [path.dirname(defaultStudioHtmlPath()), ...allowedRoots];
+  const resolved: string[] = [];
+  for (const dir of candidates) {
+    if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+      const real = fs.realpathSync(dir);
+      if (!resolved.includes(real)) {
+        resolved.push(real);
+      }
+    }
+  }
+  return resolved;
+}
+
+function resolveAuthorizedHtmlTarget(
+  htmlPath: string,
+  allowedHtmlRoots: readonly string[]
+): { readonly root: string; readonly absCandidate: string; readonly clean: string } {
+  const clean = htmlPath.normalize('NFKC').trim();
+  if (!clean || clean.includes('\0')) {
+    throw new PathContainmentError('Studio HTML path is empty or invalid (SEC-PATH-01).');
+  }
+  const absCandidate = path.resolve(clean);
+  const matchingRoot = allowedHtmlRoots.find((root) => isPathContained(root, absCandidate));
+  if (!matchingRoot) {
+    throw new PathContainmentError(
+      `Studio HTML path rejected outside allowed roots (SEC-PATH-01): ${redactSensitiveText(clean)}`
     );
   }
-  return fs.readFileSync(htmlPath, 'utf8');
+  return { root: matchingRoot, absCandidate, clean };
+}
+
+function readStudioBundleHtml(htmlPath: string, allowedHtmlRoots: readonly string[]): string {
+  const { root, absCandidate, clean } = resolveAuthorizedHtmlTarget(htmlPath, allowedHtmlRoots);
+  const readRes = readContainedTextFile(root, absCandidate);
+  if (!readRes.ok) {
+    if (readRes.reason === 'missing') {
+      throw new Error(
+        `Studio single-file HTML bundle not found at ${redactSensitiveText(clean)}. Run 'make build' first.`
+      );
+    }
+    throw new PathContainmentError(readRes.message);
+  }
+  return readRes.content;
 }
 
 function toJsonToolResult<T extends object>(summaryText: string, payload: T): CallToolResult {
@@ -149,7 +193,11 @@ function executeContained<T extends object>(
   }
 }
 
-function registerStudioResource(server: McpServer, htmlPath: string): void {
+function registerStudioResource(
+  server: McpServer,
+  htmlPath: string,
+  allowedHtmlRoots: readonly string[]
+): void {
   registerAppResource(
     server,
     STUDIO_TITLE,
@@ -160,7 +208,7 @@ function registerStudioResource(server: McpServer, htmlPath: string): void {
       _meta: RESOURCE_META,
     },
     () => {
-      const html = readStudioBundleHtml(htmlPath);
+      const html = readStudioBundleHtml(htmlPath, allowedHtmlRoots);
       return {
         contents: [
           {
@@ -347,12 +395,13 @@ function resolveServerAllowedRoots(options: StudioServerOptions): string[] {
 
 export function createStudioServer(options: StudioServerOptions = {}): McpServer {
   const allowedRoots = resolveServerAllowedRoots(options);
+  const allowedHtmlRoots = collectAllowedHtmlRoots(allowedRoots);
   const htmlPath = options.appHtmlPath ?? process.env.QA11X_UI_APP_HTML ?? defaultStudioHtmlPath();
   const server = new McpServer({
     name: STUDIO_SERVER_NAME,
     version: STUDIO_SERVER_VERSION,
   });
-  registerStudioResource(server, htmlPath);
+  registerStudioResource(server, htmlPath, allowedHtmlRoots);
   registerOpenStudioTool(server, allowedRoots);
   registerAppListWorkspacesTool(server, allowedRoots);
   registerAppWorkspaceTool(server, allowedRoots);

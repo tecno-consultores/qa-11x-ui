@@ -9,9 +9,11 @@ import { BoundedFileCache, statSignatureForFile } from '../../src/server/readers
 import {
   PathContainmentError,
   isPathContained,
+  isPlainRecord,
   parseJsonSafe,
   readContainedTextFile,
   readFileNoFollow,
+  readStringField,
   redactSensitiveText,
   resolveAllowedRoots,
   resolveContainedFile,
@@ -188,5 +190,33 @@ describe('security.ts & jsonStrict.ts — REQ-001 SEC-PATH-01 O_NOFOLLOW, duplic
     expect(cache.get('key-65', 'changed-sig')).toBe(99);
     cache.clear();
     expect(cache.get('key-65', 'changed-sig')).toBeUndefined();
+  });
+
+  it('CON-12: redacts JSON-quoted secrets, rejects deep JSON >128 levels, and tests readStringField/isPlainRecord', () => {
+    const jsonSecret =
+      '{"password":"my-json-secret-value","api_key":"secret-k-123","auth":\'single-secret\'}';
+    const redacted = redactSensitiveText(jsonSecret);
+    expect(redacted).not.toContain('my-json-secret-value');
+    expect(redacted).not.toContain('secret-k-123');
+    expect(redacted).not.toContain('single-secret');
+    expect(redacted).toContain('[REDACTED_SECRET]');
+
+    const deepJson = `${'['.repeat(140)}1${']'.repeat(140)}`;
+    const deepRes = parseJsonSafe(deepJson);
+    expect(deepRes.ok).toBe(false);
+    if (!deepRes.ok) {
+      expect(deepRes.message).toContain('128');
+    }
+
+    const deepObj = `${'{"a":'.repeat(140)}1${'}'.repeat(140)}`;
+    expect(parseJsonSafe(deepObj).ok).toBe(false);
+
+    expect(isPlainRecord({ a: 1 })).toBe(true);
+    expect(isPlainRecord(null)).toBe(false);
+    expect(isPlainRecord([1])).toBe(false);
+    expect(readStringField({ msg: '  Bearer abcdef1234567890  ' }, 'msg')).toContain(
+      '[REDACTED_SECRET]'
+    );
+    expect(readStringField({ msg: 42 }, 'msg', 'fallback')).toBe('fallback');
   });
 });

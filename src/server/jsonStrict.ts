@@ -22,12 +22,13 @@ interface JsonStringToken {
 
 type ObjectEntryResult =
   | { readonly ok: true; readonly key: string; readonly value: JsonAstNode }
-  | { readonly ok: false; readonly duplicateKey: string };
+  | { readonly ok: false; readonly duplicateKey: string; readonly depthExceeded?: boolean };
 
 export type StrictJsonTokenResult =
   | { readonly ok: true; readonly ast: JsonAstNode }
-  | { readonly ok: false; readonly duplicateKey: string };
+  | { readonly ok: false; readonly duplicateKey: string; readonly depthExceeded?: boolean };
 
+export const MAX_JSON_DEPTH = 128;
 const WHITESPACE_CODES = new Set([0x20, 0x09, 0x0a, 0x0d]);
 const DELIMITER_CHARS = new Set([',', '}', ']', ' ', '\t', '\r', '\n']);
 
@@ -78,14 +79,14 @@ function consumeCharIf(cursor: JsonCursor, expected: string): boolean {
   return true;
 }
 
-function parseArrayAst(cursor: JsonCursor): StrictJsonTokenResult {
+function parseArrayAst(cursor: JsonCursor, depth: number): StrictJsonTokenResult {
   cursor.pos += 1;
   const items: JsonAstNode[] = [];
   if (consumeCharIf(cursor, ']')) {
     return { ok: true, ast: { kind: 'array', items } };
   }
   while (cursor.pos < cursor.src.length) {
-    const itemRes = parseValueAst(cursor);
+    const itemRes = parseValueAst(cursor, depth + 1);
     if (!itemRes.ok) {
       return itemRes;
     }
@@ -98,7 +99,7 @@ function parseArrayAst(cursor: JsonCursor): StrictJsonTokenResult {
   return { ok: true, ast: { kind: 'array', items } };
 }
 
-function parseObjectEntry(cursor: JsonCursor, seen: Set<string>): ObjectEntryResult {
+function parseObjectEntry(cursor: JsonCursor, seen: Set<string>, depth: number): ObjectEntryResult {
   skipWs(cursor);
   const { decoded: key } = readJsonStringToken(cursor);
   if (seen.has(key)) {
@@ -106,11 +107,11 @@ function parseObjectEntry(cursor: JsonCursor, seen: Set<string>): ObjectEntryRes
   }
   seen.add(key);
   consumeCharIf(cursor, ':');
-  const valRes = parseValueAst(cursor);
+  const valRes = parseValueAst(cursor, depth + 1);
   return valRes.ok ? { ok: true, key, value: valRes.ast } : valRes;
 }
 
-function parseObjectAst(cursor: JsonCursor): StrictJsonTokenResult {
+function parseObjectAst(cursor: JsonCursor, depth: number): StrictJsonTokenResult {
   cursor.pos += 1;
   const entries: Array<{ readonly key: string; readonly value: JsonAstNode }> = [];
   const seen = new Set<string>();
@@ -118,7 +119,7 @@ function parseObjectAst(cursor: JsonCursor): StrictJsonTokenResult {
     return { ok: true, ast: { kind: 'object', entries } };
   }
   while (cursor.pos < cursor.src.length) {
-    const entryRes = parseObjectEntry(cursor, seen);
+    const entryRes = parseObjectEntry(cursor, seen, depth);
     if (!entryRes.ok) {
       return entryRes;
     }
@@ -131,14 +132,18 @@ function parseObjectAst(cursor: JsonCursor): StrictJsonTokenResult {
   return { ok: true, ast: { kind: 'object', entries } };
 }
 
-function parseValueAst(cursor: JsonCursor): StrictJsonTokenResult {
+function parseCompositeAst(cursor: JsonCursor, ch: string, depth: number): StrictJsonTokenResult {
+  if (depth >= MAX_JSON_DEPTH) {
+    return { ok: false, duplicateKey: '', depthExceeded: true };
+  }
+  return ch === '{' ? parseObjectAst(cursor, depth) : parseArrayAst(cursor, depth);
+}
+
+function parseValueAst(cursor: JsonCursor, depth = 0): StrictJsonTokenResult {
   skipWs(cursor);
   const ch = cursor.src[cursor.pos];
-  if (ch === '{') {
-    return parseObjectAst(cursor);
-  }
-  if (ch === '[') {
-    return parseArrayAst(cursor);
+  if (ch === '{' || ch === '[') {
+    return parseCompositeAst(cursor, ch, depth);
   }
   if (ch === '"') {
     const tok = readJsonStringToken(cursor);
@@ -148,7 +153,7 @@ function parseValueAst(cursor: JsonCursor): StrictJsonTokenResult {
 }
 
 export function inspectValidJsonAst(validJsonText: string): StrictJsonTokenResult {
-  return parseValueAst({ src: validJsonText, pos: 0 });
+  return parseValueAst({ src: validJsonText, pos: 0 }, 0);
 }
 
 function compareCodePoint(a: string, b: string): number {
