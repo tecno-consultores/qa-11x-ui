@@ -33,7 +33,7 @@ import {
 } from './security.js';
 
 export const STUDIO_SERVER_NAME = 'qa-11x-ui';
-export const STUDIO_SERVER_VERSION = '1.1.1';
+export const STUDIO_SERVER_VERSION = '1.1.2';
 
 const APP_ONLY_META = {
   ui: {

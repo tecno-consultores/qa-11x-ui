@@ -38,17 +38,17 @@ function getVisibility(tool: { _meta?: Record<string, unknown> }): string[] {
 }
 
 describe('REQ-003 & REQ-006 v1.1.0 SEP-1865 and Antigravity plugin contract freeze', () => {
-  it('freezes schemas and package/server/plugin version parity at 1.1.1', () => {
+  it('freezes schemas and package/server/plugin version parity at 1.1.2', () => {
     const pkg = readStrictFile('package.json');
     const srv = readStrictFile('server.json');
     const plugin = readStrictFile('.antigravity-plugin/plugin.json');
     const sepSchema = readStrictFile('schemas/sep1865-server-contract.v1.schema.json');
     const pluginSchema = readStrictFile('schemas/antigravity-plugin.v1.schema.json');
 
-    expect(STUDIO_SERVER_VERSION).toBe('1.1.1');
-    expect(pkg.version).toBe('1.1.1');
-    expect(srv.version).toBe('1.1.1');
-    expect(plugin.version).toBe('1.1.1');
+    expect(STUDIO_SERVER_VERSION).toBe('1.1.2');
+    expect(pkg.version).toBe('1.1.2');
+    expect(srv.version).toBe('1.1.2');
+    expect(plugin.version).toBe('1.1.2');
     expect(plugin.name).toBe('qa-11x-ui');
     expect(plugin.homepage).toBe('https://github.com/tecno-consultores/qa-11x-ui');
     expect(sepSchema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');

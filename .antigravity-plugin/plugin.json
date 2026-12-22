@@ -1,7 +1,7 @@
 {
   "name": "qa-11x-ui",
   "displayName": "QA-11X Studio (Read-Only)",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Read-only SEP-1865 MCP App visual studio for QA-11X Gates & Flight Recorder, AST Blast-Radius Explorer, Session Forensics, and SARIF Hygiene.",
   "suggestedPrompts": [
     "Open QA-11X Studio on the Gates & Flight Recorder tab",

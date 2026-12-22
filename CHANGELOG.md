@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-22
+
 ### Security, E2E & Laboratory (2026-12-22 Audit Remediation)
 - **Strict SHA-256 CSP & Runtime Hardening (`CON-12`):** Replaced `'unsafe-inline'` CSP with Vite `closeBundle` SHA-256 hashes, moved inline styles to `tokens.css`, enforced `MAX_JSON_DEPTH = 128` in `jsonStrict.ts`, JSON/single-quoted secret redaction in `security.ts`, contained `appHtmlPath`/`QA11X_UI_APP_HTML` in `studioServer.ts`, and hardened `scripts/preview-ui.sh` (`QA-UI-003` symlink rejection, OSHP headers, `--read-only`).
 - **E2E, L08 & `QA-LAB-11X-STD` (`CON-03`, `CON-07`, `Decision A4`):** Expanded Playwright E2E to 3 viewports (`375/768/1440px`) + live `127.0.0.1` SEP-1865 host-iframe test, added `tests/bats/scripts_ops.bats`, `lighthouserc.cjs`, `.agents/boundaries.json`, expanded Stryker scope, moved nominal fixture AST graph to `graph.fixture.json` (`/tmp`-only materialization), and added 5-scenario `QA-LAB-11X-STD` runner (`tests/lab/run-lab.mjs --json`).
