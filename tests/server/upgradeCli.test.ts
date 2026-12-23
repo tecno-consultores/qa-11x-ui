@@ -247,7 +247,7 @@ describe('REQ-004 CLI router, subcommands, TTY anti-hang & exit codes (cliRouter
     };
 
     expect(await runCli(['--version'], capture)).toBe(0);
-    expect(out.pop()).toContain('qa-11x-ui 1.1.2');
+    expect(out.pop()).toContain('qa-11x-ui 1.2.0');
 
     expect(await runCli(['-h'], capture)).toBe(0);
     expect(out.pop()).toContain(renderCliHelpText());

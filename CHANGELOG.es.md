@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Agregado
 - **Comprobación de Actualizaciones `doctor --live` Anti-SSRF y CLI `upgrade` Segura de `_npx` (`SPEC-UI-V120-DOCTOR-AND-UPGRADE`, `REQ-001..REQ-004`):**
   - Se añadieron `src/server/cli/ipGuard.ts`, `src/server/cli/npmRegistryFetch.ts`, `src/server/cli/doctorCommand.ts`, `src/server/cli/upgradeCommand.ts` y `src/server/cli/cliRouter.ts` conectados en `src/server/index.ts`, manteniendo el servidor MCP `stdio` y el bundle único `studio.html` (`593.03 kB < 2 MiB`, `_meta.ui.csp` vacío, `1` tool modelo, `5` cargadores `app_*`) `100%` offline y con cero tráfico saliente.

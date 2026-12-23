@@ -405,7 +405,7 @@ describe('REQ-001 & REQ-002 doctor command and SemVer comparison (doctorCommand.
     expect(res.report.bundle_within_limit).toBe(true);
     expect(res.report.update_check).toEqual({
       status: 'skipped_offline',
-      current_version: '1.1.2',
+      current_version: '1.2.0',
       update_available: false,
     });
     expect(fetchFn).not.toHaveBeenCalled();

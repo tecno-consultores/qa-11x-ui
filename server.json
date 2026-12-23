@@ -3,7 +3,7 @@
   "name": "io.github.tecno-consultores/qa-11x-ui",
   "title": "QA-11X Studio (Read-Only MCP App)",
   "description": "Read-only SEP-1865 single-file MCP App visual studio for QA-11X Gates, AST, Forensics & SARIF.",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "websiteUrl": "https://qa-11x.tecnoconsultores.net/",
   "repository": {
     "url": "https://github.com/tecno-consultores/qa-11x-ui",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@sinfallas/qa-11x-ui",
-      "version": "1.1.2",
+      "version": "1.2.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

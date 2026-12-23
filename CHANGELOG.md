@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **SSRF-Guarded `doctor --live` Update Check & Safe `_npx` `upgrade` CLI (`SPEC-UI-V120-DOCTOR-AND-UPGRADE`, `REQ-001..REQ-004`):**
   - Added `src/server/cli/ipGuard.ts`, `src/server/cli/npmRegistryFetch.ts`, `src/server/cli/doctorCommand.ts`, `src/server/cli/upgradeCommand.ts`, and `src/server/cli/cliRouter.ts` wired into `src/server/index.ts` while keeping the MCP `stdio` runtime and single-file `studio.html` (`593.03 kB < 2 MiB`, empty `_meta.ui.csp`, `1` model tool, `5` `app_*` loaders) `100%` offline with zero outbound network calls.

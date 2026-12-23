@@ -5,7 +5,7 @@
 
 - **Spec-ID:** SPEC-UI-V120-DOCTOR-AND-UPGRADE
 - **Status:** APPROVED
-- **Lifecycle:** IMPLEMENTED (`Unreleased` / targeting `v1.2.0`)
+- **Lifecycle:** RELEASED (`v1.2.0`)
 - **Origin:** FORWARD
 - **Scope:** `src/server/cli/{ipGuard,npmRegistryFetch,doctorCommand,upgradeCommand,cliRouter}.ts`, `src/server/index.ts`, `tests/server/{doctorUpdateCheck,upgradeCli,mcp-stdio}.test.ts`, `README.{md,es.md}`, `TESTING.{md,es.md}`, `SECURITY.{md,es.md}`, `CHANGELOG.{md,es.md}`, `llms.txt`
 - **Updated:** 2026-12-23
