@@ -77,8 +77,16 @@ make qa-lab-e2e
 make publish-mcp-dry
 make publish-mcp-registry-dry
 
-# Run the MCP App stdio server against one or more read-only workspaces
+# Run the MCP App stdio server against one or more read-only workspaces (100% offline)
 node dist/server/index.js --workspace /path/to/your-project --stdio
+
+# Verify local bundle/roots offline or check npm updates via SSRF-guarded CLI opt-in
+node dist/server/index.js doctor --json
+node dist/server/index.js doctor --live   # Pass --offline or QA_OFFLINE=1 for zero egress
+
+# Safely preview or purge stale ~/.npm/_npx cache for @sinfallas/qa-11x-ui (zero subprocesses)
+node dist/server/index.js upgrade --dry-run --json
+node dist/server/index.js upgrade
 ```
 
 Includes `.antigravity-plugin/plugin.json`, `.antigravity-plugin/mcp_config.json`, and `server.json` (`io.github.tecno-consultores/qa-11x-ui`).

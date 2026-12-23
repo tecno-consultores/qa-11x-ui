@@ -13,7 +13,8 @@
 - **Resource:** `ui://qa-11x/studio.html` (single-file Vite bundle `< 2 MiB`, empty `_meta.ui.csp`, `0` external assets, `0` `v-html`, Dark/Light + EN/ES WCAG 2.1 AA).
 
 ## CLI & Rule Zero Docker Commands
-- Stdio MCP server: `QA11X_WORKSPACE_ROOTS=/path/to/repo node dist/server/index.js` (`exit 0` clean shutdown, `1` fatal error, `2` CLI/config error).
+- Stdio MCP server (100% offline): `QA11X_WORKSPACE_ROOTS=/path/to/repo node dist/server/index.js --stdio` (`exit 0` clean shutdown, `1` runtime/health error, `2` CLI usage error).
+- Update detection & cache purge CLI: `qa-11x-ui doctor [--live] [--offline] [--json]` (SSRF-guarded `registry.npmjs.org/@sinfallas/qa-11x-ui/latest`, offline by default) and `qa-11x-ui upgrade [--dry-run] [--json]` (safe `~/.npm/_npx` purge, zero subprocesses, reload/plugin notices).
 - `make build` — Compile single-file UI bundle (`< 2 MiB`) + stdio server in pinned Node 26 Docker.
 - `make qa-all` — ESLint, TypeScript strict, Vitest (`>= 95%`), BATS/kcov (`>= 95%`), Playwright+Axe WCAG 2.1 AA.
 - `make qa-lab` — Embedded offline trimodal lab (`tests/lab/`, live MCP stdio on `:ro` fixtures, `< 60s`, Zero-Footprint).

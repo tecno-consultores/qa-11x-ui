@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+
+import * as net from 'node:net';
+
+interface Ipv4PrefixBlock {
+  readonly network: number;
+  readonly mask: number;
+}
+
+function cidrMask(prefixBits: number): number {
+  return (~0 << (32 - prefixBits)) >>> 0;
+}
+
+const BLOCKED_IPV4_PREFIXES: readonly Ipv4PrefixBlock[] = Object.freeze([
+  { network: 0x00000000, mask: cidrMask(8) }, // 0.0.0.0/8
+  { network: 0x0a000000, mask: cidrMask(8) }, // 10.0.0.0/8 RFC1918
+  { network: 0x64400000, mask: cidrMask(10) }, // 100.64.0.0/10 CGNAT
+  { network: 0x7f000000, mask: cidrMask(8) }, // 127.0.0.0/8 loopback
+  { network: 0xa9fe0000, mask: cidrMask(16) }, // 169.254.0.0/16 link-local / IMDS
+  { network: 0xac100000, mask: cidrMask(12) }, // 172.16.0.0/12 RFC1918
+  { network: 0xc0000000, mask: cidrMask(24) }, // 192.0.0.0/24 IETF protocol
+  { network: 0xc0000200, mask: cidrMask(24) }, // 192.0.2.0/24 TEST-NET-1
+  { network: 0xc0a80000, mask: cidrMask(16) }, // 192.168.0.0/16 RFC1918
+  { network: 0xc6120000, mask: cidrMask(15) }, // 198.18.0.0/15 benchmarking
+  { network: 0xc6336400, mask: cidrMask(24) }, // 198.51.100.0/24 TEST-NET-2
+  { network: 0xcb007100, mask: cidrMask(24) }, // 203.0.113.0/24 TEST-NET-3
+  { network: 0xe0000000, mask: cidrMask(4) }, // 224.0.0.0/4 multicast
+  { network: 0xf0000000, mask: cidrMask(4) }, // 240.0.0.0/4 reserved
+]);
+
+const BLOCKED_V6_RANGES: readonly (readonly [bigint, number])[] = Object.freeze([
+  [0n, 8], // 0000::/8 IANA reserved (::, ::1, etc.)
+  [0xfc00n << 112n, 7], // fc00::/7 ULA
+  [0xfe80n << 112n, 10], // fe80::/10 link-local
+  [0xff00n << 112n, 8], // ff00::/8 multicast
+  [0x20010db8n << 96n, 32], // 2001:db8::/32 documentation
+  [0x20010000n << 96n, 32], // 2001::/32 Teredo
+  [0x2002n << 112n, 16], // 2002::/16 6to4
+  [0x0100n << 112n, 64], // 100::/64 discard-only
+  [0x0064ff9b0001n << 80n, 48], // 64:ff9b:1::/48 local NAT64
+]);
+
+function stripZone(raw: string): string {
+  const idx = raw.indexOf('%');
+  return (idx === -1 ? raw : raw.slice(0, idx)).trim().toLowerCase();
+}
+
+function expandIpv4Tail(part: string): readonly string[] {
+  const octets = part.split('.').map(Number);
+  const hi = ((octets[0] << 8) | octets[1]).toString(16);
+  const lo = ((octets[2] << 8) | octets[3]).toString(16);
+  return [hi, lo];
+}
+
+function splitSideGroups(side: string): readonly string[] {
+  if (side === '') {
+    return [];
+  }
+  const raw = side.split(':');
+  const last = raw[raw.length - 1];
+  if (!last.includes('.')) {
+    return raw;
+  }
+  return [...raw.slice(0, -1), ...expandIpv4Tail(last)];
+}
+
+function expandIpv6Groups(clean: string): readonly string[] {
+  const halves = clean.split('::');
+  const left = splitSideGroups(halves[0]);
+  if (halves.length === 1) {
+    return left;
+  }
+  const right = splitSideGroups(halves[1]);
+  const zeros = Array<string>(8 - left.length - right.length).fill('0');
+  return [...left, ...zeros, ...right];
+}
+
+export function parseIpv6ToBigInt(rawIp: string): bigint | null {
+  const clean = stripZone(rawIp);
+  if (!net.isIPv6(clean)) {
+    return null;
+  }
+  let acc = 0n;
+  for (const group of expandIpv6Groups(clean)) {
+    acc = (acc << 16n) | BigInt(Number.parseInt(group, 16));
+  }
+  return acc;
+}
+
+function bigIntToIpv4(v4Int: bigint): string {
+  const a = Number((v4Int >> 24n) & 0xffn);
+  const b = Number((v4Int >> 16n) & 0xffn);
+  const c = Number((v4Int >> 8n) & 0xffn);
+  const d = Number(v4Int & 0xffn);
+  return `${a}.${b}.${c}.${d}`;
+}
+
+export function extractEmbeddedIpv4FromV6(v6: bigint): string | null {
+  const prefix96 = v6 >> 32n;
+  if (prefix96 === 0xffffn || prefix96 === 0x0064ff9b0000000000000000n) {
+    return bigIntToIpv4(v6 & 0xffffffffn);
+  }
+  return null;
+}
+
+function isIpv6BigIntInRange(value: bigint, base: bigint, prefixLen: number): boolean {
+  const shift = BigInt(128 - prefixLen);
+  return value >> shift === base >> shift;
+}
+
+export function isNonPublicIpv6BigInt(v6: bigint): boolean {
+  return BLOCKED_V6_RANGES.some(([base, len]) => isIpv6BigIntInRange(v6, base, len));
+}
+
+function ipv4ToUint32(ip: string): number {
+  let acc = 0;
+  for (const part of ip.split('.')) {
+    acc = acc * 256 + Number.parseInt(part, 10);
+  }
+  return acc >>> 0;
+}
+
+export function isBlockedIpv4(ip: string): boolean {
+  const val = ipv4ToUint32(ip);
+  return BLOCKED_IPV4_PREFIXES.some((block) => (val & block.mask) >>> 0 === block.network);
+}
+
+function isBlockedIpv6(clean: string): boolean {
+  const v6 = parseIpv6ToBigInt(clean);
+  if (v6 === null) {
+    return true;
+  }
+  const embeddedV4 = extractEmbeddedIpv4FromV6(v6);
+  if (embeddedV4 !== null) {
+    return isBlockedIpv4(embeddedV4);
+  }
+  return isNonPublicIpv6BigInt(v6);
+}
+
+export function isBlockedNonPublicIp(rawIp: string): boolean {
+  const trimmed = rawIp.trim();
+  if (net.isIPv4(trimmed)) {
+    return isBlockedIpv4(trimmed);
+  }
+  return isBlockedIpv6(trimmed);
+}

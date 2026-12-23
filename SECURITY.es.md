@@ -12,6 +12,7 @@
 3. **Lecturas acotadas y defensa contra prototype pollution:** Toda lectura de archivo está acotada (`<= 10 MiB`) y el parseo JSON elimina las claves `__proto__`, `constructor` y `prototype`.
 4. **Redacción de secretos y PII (`SEC-06` / `SEC-17`):** Las trazas forenses, hallazgos SARIF, checkpoints y advertencias eliminan caracteres Unicode invisibles/bidi y códigos ANSI, y redactan llaves privadas, credenciales Bearer/Basic, JWTs, tokens de proveedores, credenciales en URLs, correos y SSN antes de renderizarse en la UI.
 5. **CSP estricta single-file y frontend libre de XSS:** El bundle single-file Vue 3 (`ui://qa-11x/studio.html`, MIME `text/html;profile=mcp-app`) prohíbe `v-html` e `innerHTML`, no declara orígenes externos (CSP estricta por defecto) y utiliza exclusivamente `@modelcontextprotocol/ext-apps`.
+6. **Comprobación de actualizaciones CLI anti-SSRF opt-in y purga segura de `_npx`:** El runtime MCP `stdio` permanece `100%` offline sin tráfico saliente. Solo el subcomando explícito `qa-11x-ui doctor --live` (desactivado con `--offline` o `QA_OFFLINE=1`) ejecuta un único `GET https://registry.npmjs.org/@sinfallas/qa-11x-ui/latest` con fijación TLS por IP pública DNS, tope streaming `<= 64 KiB`, timeout `<= 5000ms` y `<= 1` redirect en lista blanca. `qa-11x-ui upgrade` nunca lanza subprocesos ni escribe en workspaces observados; únicamente purga entradas verificadas de `@sinfallas/qa-11x-ui` en `~/.npm/_npx` con rechazo de symlinks (`SEC-PATH-01`).
 
 ## Versiones Soportadas
 

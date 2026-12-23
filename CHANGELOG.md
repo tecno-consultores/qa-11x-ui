@@ -11,6 +11,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **SSRF-Guarded `doctor --live` Update Check & Safe `_npx` `upgrade` CLI (`SPEC-UI-V120-DOCTOR-AND-UPGRADE`, `REQ-001..REQ-004`):**
+  - Added `src/server/cli/ipGuard.ts`, `src/server/cli/npmRegistryFetch.ts`, `src/server/cli/doctorCommand.ts`, `src/server/cli/upgradeCommand.ts`, and `src/server/cli/cliRouter.ts` wired into `src/server/index.ts` while keeping the MCP `stdio` runtime and single-file `studio.html` (`593.03 kB < 2 MiB`, empty `_meta.ui.csp`, `1` model tool, `5` `app_*` loaders) `100%` offline with zero outbound network calls.
+  - `qa-11x-ui doctor` validates local bundle containment and allowed roots offline by default (`update_check.status: "skipped_offline"`); `qa-11x-ui doctor --live` performs a single allowlisted `GET https://registry.npmjs.org/@sinfallas/qa-11x-ui/latest` guarded by IPv4/IPv6 public-IP DNS verification, IP-pinned TLS with SNI, `<= 64 KiB` streaming cap, `<= 5000ms` timeout, `<= 1` allowlisted redirect with sensitive-header stripping, duplicate-key-safe JSON parsing, strict numeric SemVer comparison, `--offline`/`QA_OFFLINE=1` suppression, and redacted fail-open errors (`<= 200` chars).
+  - `qa-11x-ui upgrade [--dry-run] [--json]` safely purges verified `@sinfallas/qa-11x-ui` entries under `~/.npm/_npx` with `SEC-PATH-01` symlink rejection, zero subprocesses, zero mutations to observed workspaces, and IDE MCP reload + `.antigravity-plugin` guidance.
+  - Co-evolved `tests/server/doctorUpdateCheck.test.ts`, `tests/server/upgradeCli.test.ts`, and `tests/server/mcp-stdio.test.ts` (`51/51` Vitest, `99.06%` Stmts / `95.53%` Branch / `99.26%` Funcs / `99.11%` Lines; `qa-lab` `5/5` in `1.96s` Zero-Footprint; Playwright+Axe `0` violations; STIG/OWASP `0` findings; Graphify AST `1312` nodes / `2597` edges).
+
 ## [1.1.2] - 2026-12-22
 
 ### Security, E2E & Laboratory (2026-12-22 Audit Remediation)

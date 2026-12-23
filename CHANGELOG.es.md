@@ -11,6 +11,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Agregado
+- **Comprobación de Actualizaciones `doctor --live` Anti-SSRF y CLI `upgrade` Segura de `_npx` (`SPEC-UI-V120-DOCTOR-AND-UPGRADE`, `REQ-001..REQ-004`):**
+  - Se añadieron `src/server/cli/ipGuard.ts`, `src/server/cli/npmRegistryFetch.ts`, `src/server/cli/doctorCommand.ts`, `src/server/cli/upgradeCommand.ts` y `src/server/cli/cliRouter.ts` conectados en `src/server/index.ts`, manteniendo el servidor MCP `stdio` y el bundle único `studio.html` (`593.03 kB < 2 MiB`, `_meta.ui.csp` vacío, `1` tool modelo, `5` cargadores `app_*`) `100%` offline y con cero tráfico saliente.
+  - `qa-11x-ui doctor` valida contención del bundle y rutas permitidas en modo offline por defecto (`update_check.status: "skipped_offline"`); `qa-11x-ui doctor --live` ejecuta un único `GET https://registry.npmjs.org/@sinfallas/qa-11x-ui/latest` protegido por validación DNS IPv4/IPv6 de IP pública, conexión TLS fijada por IP con SNI, tope streaming `<= 64 KiB`, timeout `<= 5000ms`, `<= 1` redirect en lista blanca limpiando cabeceras sensibles, parseo JSON sin claves duplicadas, comparación SemVer numérica estricta, respeto de `--offline`/`QA_OFFLINE=1` y degradación fail-open redactada (`<= 200` caracteres).
+  - `qa-11x-ui upgrade [--dry-run] [--json]` purga de forma segura las entradas verificadas de `@sinfallas/qa-11x-ui` bajo `~/.npm/_npx` con rechazo de symlinks `SEC-PATH-01`, cero subprocesos, cero escrituras sobre workspaces observados y avisos de recarga del MCP en el IDE y actualización de `.antigravity-plugin`.
+  - Co-evolución de `tests/server/doctorUpdateCheck.test.ts`, `tests/server/upgradeCli.test.ts` y `tests/server/mcp-stdio.test.ts` (`51/51` Vitest, `99.06%` Stmts / `95.53%` Branch / `99.26%` Funcs / `99.11%` Lines; `qa-lab` `5/5` en `1.96s` Zero-Footprint; Playwright+Axe `0` violaciones; STIG/OWASP `0` hallazgos; Graphify AST `1312` nodos / `2597` aristas).
+
 ## [1.1.2] - 2026-12-22
 
 ### Seguridad, E2E y Laboratorio (Remediación Auditoría 2026-12-22)

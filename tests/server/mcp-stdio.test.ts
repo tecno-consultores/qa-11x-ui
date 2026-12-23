@@ -218,7 +218,48 @@ describe('MCP App Server Protocol — REQ-002, REQ-006 (InMemoryTransport & Real
     const verOut = execFileSync(process.execPath, [serverEntry, '--version'], { encoding: 'utf8' });
     expect(verOut.trim()).toBe('qa-11x-ui 1.1.2');
 
+    // REQ-001 & REQ-002: compiled CLI doctor (default offline + --live --offline)
+    const docOut = execFileSync(process.execPath, [serverEntry, 'doctor', '--json'], {
+      encoding: 'utf8',
+    });
+    const docJson = JSON.parse(docOut) as {
+      mode: string;
+      bundle_present: boolean;
+      bundle_within_limit: boolean;
+      update_check: { status: string };
+    };
+    expect(docJson.mode).toBe('offline');
+    expect(docJson.bundle_present).toBe(true);
+    expect(docJson.bundle_within_limit).toBe(true);
+    expect(docJson.update_check.status).toBe('skipped_offline');
+
+    const docLiveOffline = JSON.parse(
+      execFileSync(process.execPath, [serverEntry, 'doctor', '--live', '--offline'], {
+        encoding: 'utf8',
+      })
+    ) as { mode: string; update_check: { status: string } };
+    expect(docLiveOffline.mode).toBe('offline');
+    expect(docLiveOffline.update_check.status).toBe('skipped_offline');
+
+    // REQ-003: compiled CLI upgrade --dry-run --json
     handle = createTempWorkspaces();
+    const upgOut = execFileSync(process.execPath, [serverEntry, 'upgrade', '--dry-run', '--json'], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: handle.outsideDir },
+    });
+    const upgJson = JSON.parse(upgOut) as { dry_run: boolean; removed_paths: string[] };
+    expect(upgJson.dry_run).toBe(true);
+    expect(upgJson.removed_paths).toEqual([]);
+
+    // REQ-004: unknown CLI subcommand exits with code 2
+    let unknownStatus = 0;
+    try {
+      execFileSync(process.execPath, [serverEntry, 'invalid-subcommand'], { stdio: 'pipe' });
+    } catch (err) {
+      unknownStatus = (err as { status?: number }).status ?? 0;
+    }
+    expect(unknownStatus).toBe(2);
+
     populateNominalWorkspace(handle.dir);
 
     const transport = new StdioClientTransport({
