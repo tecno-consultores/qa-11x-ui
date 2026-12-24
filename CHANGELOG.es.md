@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
 ### Agregado
 - **Visor Accesible de `codeFlows`/`threadFlows` SARIF (`SPEC-UI-V130-SARIF-CODEFLOWS`, `REQ-001..REQ-003`):**
   - Se ampliaron `src/shared/contracts.ts` (`SarifCodeFlow`, `SarifCodeFlowStep`) y `src/server/readers/sarifReader.ts` para extraer `codeFlows`/`threadFlows` acotados (`<= 5` flujos, `<= 32` pasos), validados con `SEC-PATH-01` y redactados (`SEC-06`), manteniendo el rechazo `I4/SEC-06` ante cualquier `snippet`/`contextRegion`/`contents`/`rendered` incrustado.

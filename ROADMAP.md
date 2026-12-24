@@ -13,7 +13,7 @@
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
 > 1. This file tracks **only active (`🚧 In Progress`) and planned (`⏳ Pending`) milestones** so maintainers and AI agents always see current priorities without historical token bloat.
 > 2. Once a milestone reaches `100%`, summarize deliverables under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) (and its mirror `CHANGELOG.es.md`) and graduate it out of `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Delivered History (`v0.1.0–v1.2.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md), [`docs/specs/features/v120-doctor-and-upgrade.spec.md`](docs/specs/features/v120-doctor-and-upgrade.spec.md), and `git log`.
+> 3. **Delivered History (`v0.1.0–v1.3.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md), [`docs/specs/features/v120-doctor-and-upgrade.spec.md`](docs/specs/features/v120-doctor-and-upgrade.spec.md), [`docs/specs/features/v130-sarif-codeflows-viewer.spec.md`](docs/specs/features/v130-sarif-codeflows-viewer.spec.md), and `git log`.
 
 ---
 
@@ -21,11 +21,11 @@
 
 | Milestone | Scope & Target Release | Priority, Wave & Dependencies | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Post-`v1.2.0` Backlog** | `v1.3.0+` — Optional Post-v1.2 Visual Views & Additive Maintenance | P3 · Optional · Zero breaking changes to `SEP-1865` v1 | ⏳ Pending | 0% |
+| **Post-`v1.3.0` Backlog** | `v1.4.0+` — Optional Post-v1.3 Visual Views & Additive Maintenance | P3 · Optional · Zero breaking changes to `SEP-1865` v1 | ⏳ Pending | 0% |
 
 ---
 
-## ⏳ Post-`v1.2.0` Backlog (Optional / Deferred)
+## ⏳ Post-`v1.3.0` Backlog (Optional / Deferred)
 
 - [ ] Track future `SEP-1865` host theme/locale extensions strictly additively within `schemas/sep1865-server-contract.v1.schema.json`.
 

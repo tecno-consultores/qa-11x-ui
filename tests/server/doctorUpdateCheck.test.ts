@@ -226,7 +226,7 @@ describe('REQ-002 SSRF-guarded npm registry URL & fetch (npmRegistryFetch.ts)', 
       })
       .mockImplementationOnce((_input, init) => {
         seenHeaders.push({ ...(init?.headers as Record<string, string>) });
-        return Promise.resolve(new Response(JSON.stringify({ version: '1.2.0' }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ version: '1.3.0' }), { status: 200 }));
       });
 
     const res = await safeNpmRegistryFetch(url, {
@@ -241,7 +241,7 @@ describe('REQ-002 SSRF-guarded npm registry URL & fetch (npmRegistryFetch.ts)', 
       },
     });
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ version: '1.2.0' });
+    expect(JSON.parse(res.body)).toEqual({ version: '1.3.0' });
     expect(seenHeaders[1]?.authorization).toBeUndefined();
     expect(seenHeaders[1]?.cookie).toBeUndefined();
     expect(seenHeaders[1]?.['x-api-key']).toBeUndefined();
@@ -369,13 +369,13 @@ describe('REQ-001 & REQ-002 doctor command and SemVer comparison (doctorCommand.
     expect(parseSemverTuple('1.2.3-beta.1')).toBeNull();
     expect(parseSemverTuple('v1.2.3')).toBeNull();
 
-    expect(isNewerSemver('1.10.0', '1.2.0')).toBe(true);
+    expect(isNewerSemver('1.10.0', '1.3.0')).toBe(true);
     expect(isNewerSemver('2.0.0', '1.99.99')).toBe(true);
     expect(isNewerSemver('1.1.3', '1.1.2')).toBe(true);
     expect(isNewerSemver('1.1.2', '1.1.2')).toBe(false);
     expect(isNewerSemver('1.1.1', '1.1.2')).toBe(false);
     expect(isNewerSemver('invalid', '1.1.2')).toBe(false);
-    expect(isNewerSemver('1.2.0', 'invalid')).toBe(false);
+    expect(isNewerSemver('1.3.0', 'invalid')).toBe(false);
 
     expect(isOfflineRequested(true, {})).toBe(true);
     expect(isOfflineRequested(false, { QA_OFFLINE: '1' })).toBe(true);
@@ -405,7 +405,7 @@ describe('REQ-001 & REQ-002 doctor command and SemVer comparison (doctorCommand.
     expect(res.report.bundle_within_limit).toBe(true);
     expect(res.report.update_check).toEqual({
       status: 'skipped_offline',
-      current_version: '1.2.0',
+      current_version: '1.3.0',
       update_available: false,
     });
     expect(fetchFn).not.toHaveBeenCalled();
@@ -457,7 +457,7 @@ describe('REQ-001 & REQ-002 doctor command and SemVer comparison (doctorCommand.
       env: {},
       npmDnsLookupFn: PUBLIC_DNS,
       npmFetchFn: vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(JSON.stringify({ name: '@sinfallas/qa-11x-ui', version: '1.2.0' }), {
+        new Response(JSON.stringify({ name: '@sinfallas/qa-11x-ui', version: '1.3.0' }), {
           status: 200,
         })
       ),
@@ -467,7 +467,7 @@ describe('REQ-001 & REQ-002 doctor command and SemVer comparison (doctorCommand.
     expect(newerRes.report.update_check).toEqual({
       status: 'update_available',
       current_version: '1.1.2',
-      latest_version: '1.2.0',
+      latest_version: '1.3.0',
       update_available: true,
       upgrade_command: NPM_UPGRADE_COMMAND,
     });
