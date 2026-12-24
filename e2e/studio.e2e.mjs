@@ -164,6 +164,20 @@ try {
   assert.equal(await page.locator('#panel-sarif tbody tr').count(), 1);
   await page.fill('#sarif-search-input', 'SEC-PATH-01');
   assert.equal(await page.locator('#panel-sarif tbody tr').count(), 1);
+  // Expand SARIF codeFlows disclosure and verify ordered steps + WCAG 2.1 AA
+  const codeFlowSummary = page.locator('[data-testid="sarif-codeflows-details"] > summary').first();
+  await codeFlowSummary.click();
+  await page.locator('[data-testid="sarif-codeflows-details"] ol.code-flow-steps li').first().waitFor({
+    state: 'visible',
+  });
+  assert.equal(
+    await page.locator('[data-testid="sarif-codeflows-details"] ol.code-flow-steps li').count(),
+    2
+  );
+  const codeFlowAxe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .analyze();
+  assert.deepEqual(codeFlowAxe.violations, [], 'WCAG 2.1 AA violations on expanded SARIF codeFlows');
 
   // 7. Multi-viewport UI-11X-01 geometry sweep (375x667, 768x1024, 1440x900)
   for (const vp of [

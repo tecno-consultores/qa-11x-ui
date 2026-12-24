@@ -148,6 +148,8 @@ export interface StudioMessages {
   readonly sarifBaselinedTag: string;
   readonly sarifExpiredTag: string;
   readonly sarifForbiddenTag: string;
+  readonly sarifCodeFlowsSummary: string;
+  readonly sarifCodeFlowStepsUnit: string;
   readonly mutationTitle: string;
   readonly mutationModeLabel: string;
   readonly mutationScopeLabel: string;
@@ -309,6 +311,8 @@ const ES_MESSAGES: StudioMessages = {
   sarifBaselinedTag: '◆ BASELINE',
   sarifExpiredTag: '▲ EXPIRADO',
   sarifForbiddenTag: '✕ PROHIBIDO',
+  sarifCodeFlowsSummary: 'Flujo de datos',
+  sarifCodeFlowStepsUnit: 'paso(s)',
   mutationTitle: 'Mutación AST (.agents/.cache/mutation_summary.json)',
   mutationModeLabel: 'Modo',
   mutationScopeLabel: 'Archivos',
@@ -467,6 +471,8 @@ const EN_MESSAGES: StudioMessages = {
   sarifBaselinedTag: '◆ BASELINED',
   sarifExpiredTag: '▲ EXPIRED',
   sarifForbiddenTag: '✕ FORBIDDEN',
+  sarifCodeFlowsSummary: 'Data flow',
+  sarifCodeFlowStepsUnit: 'step(s)',
   mutationTitle: 'AST Mutation (.agents/.cache/mutation_summary.json)',
   mutationModeLabel: 'Mode',
   mutationScopeLabel: 'Files',

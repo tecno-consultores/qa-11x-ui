@@ -5,7 +5,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   DEFAULT_SARIF_PAGE_SIZE,
+  MAX_SARIF_CODE_FLOWS,
   MAX_SARIF_PAGE_SIZE,
+  MAX_SARIF_THREAD_FLOW_STEPS,
+  type SarifCodeFlow,
+  type SarifCodeFlowStep,
   type SarifFindingItem,
   type SarifSeverity,
   type SarifSummaryPayload,
@@ -468,6 +472,87 @@ function recordFindingCounters(
   acc.sarifQaIgnoreCount += sup.hasQaIgnore ? 1 : 0;
 }
 
+function readOptionalFlowMessage(record: Record<string, unknown>): string | undefined {
+  const msgObj = asObj(record.message);
+  const text = msgObj ? readStringField(msgObj, 'text', '') : '';
+  return text || undefined;
+}
+
+function buildSafeFlowStep(
+  loc: Record<string, unknown>,
+  phys: Record<string, unknown>,
+  fileCtx: SarifFileContext
+): SarifCodeFlowStep | null {
+  const safeUri = normalizeSafeArtifactUri(fileCtx.workspaceRoot, readRawArtifactUri(phys));
+  if (safeUri.rejectedReason) {
+    fileCtx.warnings.push(
+      `${fileCtx.relFile}: SEC-PATH-01 rejected unsafe codeFlow URI (${safeUri.rejectedReason}).`
+    );
+    return null;
+  }
+  const message = readOptionalFlowMessage(loc);
+  const step: SarifCodeFlowStep = {
+    file: redactSensitiveText(safeUri.file),
+    line: readRegionStartLine(asObj(phys.region)),
+  };
+  return message ? { ...step, message } : step;
+}
+
+function readFlowStepLocation(rawTfl: unknown): Record<string, unknown> | null {
+  const tfl = asObj(rawTfl);
+  return tfl ? asObj(tfl.location) : null;
+}
+
+function parseFlowStep(rawTfl: unknown, fileCtx: SarifFileContext): SarifCodeFlowStep | null {
+  const loc = readFlowStepLocation(rawTfl);
+  const phys = loc ? asObj(loc.physicalLocation) : null;
+  if (!loc || !phys) {
+    return null;
+  }
+  return readRawArtifactUri(phys).trim() ? buildSafeFlowStep(loc, phys, fileCtx) : null;
+}
+
+function parseThreadFlowSteps(
+  rawThreadFlow: unknown,
+  fileCtx: SarifFileContext
+): SarifCodeFlowStep[] {
+  const tf = asObj(rawThreadFlow);
+  const locs = tf && Array.isArray(tf.locations) ? tf.locations : [];
+  return locs
+    .map((rawLoc) => parseFlowStep(rawLoc, fileCtx))
+    .filter((step): step is SarifCodeFlowStep => step !== null)
+    .slice(0, MAX_SARIF_THREAD_FLOW_STEPS);
+}
+
+function parseSingleCodeFlow(rawFlow: unknown, fileCtx: SarifFileContext): SarifCodeFlow | null {
+  const cf = asObj(rawFlow);
+  if (!cf || !Array.isArray(cf.threadFlows)) {
+    return null;
+  }
+  const steps = cf.threadFlows
+    .flatMap((tf) => parseThreadFlowSteps(tf, fileCtx))
+    .slice(0, MAX_SARIF_THREAD_FLOW_STEPS);
+  if (steps.length === 0) {
+    return null;
+  }
+  const message = readOptionalFlowMessage(cf);
+  return message ? { message, steps } : { steps };
+}
+
+function extractResultCodeFlows(
+  item: Record<string, unknown>,
+  fileCtx: SarifFileContext
+): readonly SarifCodeFlow[] | undefined {
+  if (!Array.isArray(item.codeFlows)) {
+    return undefined;
+  }
+  const flows = item.codeFlows
+    .map((rawFlow) => parseSingleCodeFlow(rawFlow, fileCtx))
+    .filter((flow): flow is SarifCodeFlow => flow !== null)
+    .slice(0, MAX_SARIF_CODE_FLOWS);
+  return flows.length > 0 ? flows : undefined;
+}
+
 function appendValidatedFinding(
   item: Record<string, unknown>,
   location: ResultLocation,
@@ -480,6 +565,7 @@ function appendValidatedFinding(
   if (fpRes.invalid) {
     runCtx.fileCtx.invalidFingerprints += 1;
   }
+  const codeFlows = extractResultCodeFlows(item, runCtx.fileCtx);
   recordFindingCounters(runCtx.fileCtx.acc, severity, sup);
   runCtx.fileCtx.acc.findings.push({
     ruleId,
@@ -490,6 +576,7 @@ function appendValidatedFinding(
     message: extractResultMessage(item, ruleId),
     suppressed: sup.suppressed,
     ...(fpRes.fingerprint ? { fingerprint: fpRes.fingerprint } : {}),
+    ...(codeFlows ? { codeFlows } : {}),
   });
 }
 

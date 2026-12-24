@@ -748,4 +748,31 @@ describe('StudioApp Vue 3 Components — REQ-003, REQ-004, REQ-007 Trimodal & In
       'NO COSIGN SIDECAR'
     );
   });
+
+  it('SPEC-UI-V130 REQ-002: renders collapsible SARIF codeFlows in EN/ES only when present', () => {
+    const snap = createDefaultStandaloneSnapshot();
+    const esPanel = mount(SarifPanel, { props: { sarif: snap.sarif, locale: 'es' } });
+    const disclosures = esPanel.findAll('[data-testid="sarif-codeflows-details"]');
+    expect(disclosures).toHaveLength(1);
+    expect(disclosures[0].find('summary').text()).toContain('Flujo de datos (2 paso(s))');
+    const steps = disclosures[0].findAll('ol.code-flow-steps li');
+    expect(steps).toHaveLength(2);
+    expect(steps[0].text()).toContain('src/server/studioServer.ts:214');
+
+    const enPanel = mount(SarifPanel, { props: { sarif: snap.sarif, locale: 'en' } });
+    expect(enPanel.find('[data-testid="sarif-codeflows-details"] summary').text()).toContain(
+      'Data flow (2 step(s))'
+    );
+
+    const noFlowPanel = mount(SarifPanel, {
+      props: {
+        locale: 'en',
+        sarif: {
+          ...snap.sarif,
+          findings: snap.sarif.findings.map(({ codeFlows: _omit, ...rest }) => rest),
+        },
+      },
+    });
+    expect(noFlowPanel.find('[data-testid="sarif-codeflows-details"]').exists()).toBe(false);
+  });
 });

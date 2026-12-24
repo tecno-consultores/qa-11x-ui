@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue';
 import {
   SARIF_SEVERITIES,
+  type SarifCodeFlow,
   type SarifFindingItem,
   type SarifSeverity,
   type SarifSummaryPayload,
@@ -90,6 +91,10 @@ function findingStatusLabel(item: SarifFindingItem): string {
   return item.baselineStatus === 'baselined'
     ? msg.value.sarifBaselinedTag
     : msg.value.sarifActiveTag;
+}
+
+function totalCodeFlowSteps(flows: readonly SarifCodeFlow[]): number {
+  return flows.reduce((sum, flow) => sum + flow.steps.length, 0);
 }
 </script>
 
@@ -226,7 +231,33 @@ function findingStatusLabel(item: SarifFindingItem): string {
               <td class="mono">{{ item.ruleId }}</td>
               <td class="mono">{{ item.engine }}</td>
               <td class="mono">{{ item.file }}:{{ item.line }}</td>
-              <td>{{ item.message }}</td>
+              <td>
+                <div>{{ item.message }}</div>
+                <details
+                  v-if="item.codeFlows && item.codeFlows.length > 0"
+                  class="code-flow-disclosure"
+                  data-testid="sarif-codeflows-details"
+                >
+                  <summary class="code-flow-summary">
+                    {{ msg.sarifCodeFlowsSummary }} ({{ totalCodeFlowSteps(item.codeFlows) }}
+                    {{ msg.sarifCodeFlowStepsUnit }})
+                  </summary>
+                  <div v-for="(flow, fIdx) in item.codeFlows" :key="fIdx" class="code-flow-block">
+                    <p v-if="flow.message" class="code-flow-title">{{ flow.message }}</p>
+                    <ol class="code-flow-steps">
+                      <li
+                        v-for="(step, sIdx) in flow.steps"
+                        :key="`${step.file}:${step.line}:${sIdx}`"
+                      >
+                        <span class="mono">{{ step.file }}:{{ step.line }}</span>
+                        <span v-if="step.message" class="code-flow-step-msg">
+                          — {{ step.message }}
+                        </span>
+                      </li>
+                    </ol>
+                  </div>
+                </details>
+              </td>
               <td>
                 <span class="badge" :class="findingStatusClass(item)">
                   {{ findingStatusLabel(item) }}

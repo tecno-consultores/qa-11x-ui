@@ -1907,4 +1907,169 @@ describe('Read-only artifact readers — REQ-001, REQ-003, REQ-004 Trimodal (Vir
       dupWs.cleanup();
     }
   });
+
+  it('SPEC-UI-V130 REQ-001: extracts bounded SEC-PATH-01 SARIF codeFlows/threadFlows and rejects embedded snippets', () => {
+    handle = createTempWorkspaces();
+    clearSarifReaderCache();
+    writeRel(handle.dir, 'src/entry.ts', 'export const a = 1;\n');
+    writeRel(handle.dir, 'src/sink.ts', 'export const b = 2;\n');
+
+    const excessiveLocs = Array.from({ length: 36 }, (_, idx) => ({
+      location: {
+        physicalLocation: {
+          artifactLocation: { uri: idx % 2 === 0 ? 'src/entry.ts' : 'src/sink.ts' },
+          region: { startLine: idx + 1 },
+        },
+        message: idx === 0 ? { text: 'Source token ghp_ABCDEFGHIJKLMNOP1234' } : {},
+      },
+    }));
+    const boundedFlows = Array.from({ length: 7 }, (_, fIdx) => ({
+      message: fIdx === 0 ? { text: 'Primary taint flow' } : {},
+      threadFlows: [
+        {
+          locations:
+            fIdx === 0
+              ? [
+                  'bad-step',
+                  { location: 'bad-loc' },
+                  { location: { physicalLocation: { artifactLocation: { uri: '   ' } } } },
+                  {
+                    location: {
+                      physicalLocation: {
+                        artifactLocation: { uri: '../../etc/passwd' },
+                        region: { startLine: 1 },
+                      },
+                    },
+                  },
+                  ...excessiveLocs,
+                ]
+              : excessiveLocs.slice(0, 2),
+        },
+        'bad-thread',
+      ],
+    }));
+
+    writeRel(
+      handle.dir,
+      '.agents/.cache/sarif/taint.sarif',
+      JSON.stringify({
+        version: '2.1.0',
+        runs: [
+          {
+            tool: { driver: { name: 'opengrep' } },
+            results: [
+              {
+                ruleId: 'QA-TAINT-01',
+                level: 'error',
+                message: { text: 'Tainted path' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/sink.ts' },
+                      region: { startLine: 12 },
+                    },
+                  },
+                ],
+                codeFlows: [
+                  'not-an-object',
+                  { threadFlows: 'not-an-array' },
+                  { threadFlows: [{ locations: [] }] },
+                  ...boundedFlows,
+                ],
+              },
+              {
+                ruleId: 'QA-PLAIN-01',
+                level: 'warning',
+                message: { text: 'Plain finding' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/entry.ts' },
+                      region: { startLine: 1 },
+                    },
+                  },
+                ],
+                codeFlows: [{ threadFlows: [{ locations: [] }] }],
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const res = loadSarifSummary(handle.dir);
+    expect(res.mode).toBe('degraded');
+    expect(res.warnings.some((w) => w.includes('unsafe codeFlow URI'))).toBe(true);
+    expect(res.findings).toHaveLength(2);
+    const taintFinding = res.findings[0];
+    expect(taintFinding.codeFlows).toHaveLength(5);
+    expect(taintFinding.codeFlows?.[0].message).toBe('Primary taint flow');
+    expect(taintFinding.codeFlows?.[0].steps).toHaveLength(32);
+    expect(taintFinding.codeFlows?.[0].steps[0]).toMatchObject({
+      file: 'src/entry.ts',
+      line: 1,
+    });
+    expect(taintFinding.codeFlows?.[0].steps[0].message).not.toContain('ghp_ABCDEFGHIJKLMNOP1234');
+    expect(taintFinding.codeFlows?.[0].steps[1].message).toBeUndefined();
+    expect(taintFinding.codeFlows?.[1].message).toBeUndefined();
+    expect(res.findings[1].codeFlows).toBeUndefined();
+
+    // Embedded snippet inside codeFlows MUST be rejected under I4/SEC-06
+    const snippetWs = createTempWorkspaces();
+    try {
+      clearSarifReaderCache();
+      writeRel(
+        snippetWs.dir,
+        '.agents/artifacts/codeflow-snippet.sarif',
+        JSON.stringify({
+          version: '2.1.0',
+          runs: [
+            {
+              tool: { driver: { name: 'opengrep' } },
+              results: [
+                {
+                  ruleId: 'QA-TAINT-SNIP',
+                  level: 'error',
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/a.ts' },
+                        region: { startLine: 1 },
+                      },
+                    },
+                  ],
+                  codeFlows: [
+                    {
+                      threadFlows: [
+                        {
+                          locations: [
+                            {
+                              location: {
+                                physicalLocation: {
+                                  artifactLocation: { uri: 'src/a.ts' },
+                                  region: { startLine: 1, snippet: { text: 'secret()' } },
+                                },
+                              },
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        })
+      );
+      const snipRes = loadSarifSummary(snippetWs.dir);
+      expect(snipRes.mode).toBe('degraded');
+      expect(snipRes.findings).toEqual([]);
+      expect(snipRes.warnings.some((w) => w.includes('I4/SEC-06') && w.includes('snippet'))).toBe(
+        true
+      );
+    } finally {
+      snippetWs.cleanup();
+    }
+  });
 });

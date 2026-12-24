@@ -11,6 +11,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Agregado
+- **Visor Accesible de `codeFlows`/`threadFlows` SARIF (`SPEC-UI-V130-SARIF-CODEFLOWS`, `REQ-001..REQ-003`):**
+  - Se ampliaron `src/shared/contracts.ts` (`SarifCodeFlow`, `SarifCodeFlowStep`) y `src/server/readers/sarifReader.ts` para extraer `codeFlows`/`threadFlows` acotados (`<= 5` flujos, `<= 32` pasos), validados con `SEC-PATH-01` y redactados (`SEC-06`), manteniendo el rechazo `I4/SEC-06` ante cualquier `snippet`/`contextRegion`/`contents`/`rendered` incrustado.
+  - Se añadió un desplegable nativo accesible `<details>`/`<summary>` + `<ol>` en `src/app/components/SarifPanel.vue` con i18n EN/ES (`src/app/i18n/messages.ts`) y tokens WCAG 2.1 AA Oscuro/Claro (`src/app/styles/tokens.css`), cero sumideros HTML crudos, cero dependencias externas y contrato `SEP-1865` congelado intacto (`< 2 MiB`, `1` tool modelo, `5` cargadores `app_*`).
+  - Se co-evolucionaron `tests/server/readers.test.ts`, `tests/app/studio-ui.test.ts`, `src/app/bridge/standaloneSnapshot.ts` y `e2e/studio.e2e.mjs` (Playwright + Axe WCAG 2.1 AA sobre `codeFlows` expandidos).
+
 ## [1.2.0] - 2026-12-23
 
 ### Agregado

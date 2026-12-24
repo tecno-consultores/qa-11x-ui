@@ -322,6 +322,23 @@ export function createDefaultStandaloneSnapshot(): StandaloneStudioSnapshot {
         message: 'Verify realpath containment on all dynamic workspace paths.',
         suppressed: false,
         baselineStatus: 'active',
+        codeFlows: [
+          {
+            message: 'Untrusted workspace path reaches filesystem read',
+            steps: [
+              {
+                file: 'src/server/studioServer.ts',
+                line: 214,
+                message: 'Workspace query parameter received',
+              },
+              {
+                file: FILE_SECURITY,
+                line: 148,
+                message: 'Normalized path verified by resolveContainedFile',
+              },
+            ],
+          },
+        ],
       },
       {
         ruleId: 'UI-11X-01',

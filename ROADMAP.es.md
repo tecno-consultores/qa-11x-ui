@@ -27,7 +27,6 @@
 
 ## ⏳ Backlog Post-`v1.2.0` (Opcional / Pospuesto)
 
-- [ ] Evaluar vista opcional de flujos `codeFlows`/`threadFlows` únicamente si los emisores del núcleo producen grafos de taint, manteniendo el bundle único `< 2 MiB` y `1` tool visible al modelo (`open_qa11x_studio`).
 - [ ] Seguir futuras extensiones de tema/idioma del host `SEP-1865` de forma estrictamente aditiva dentro de `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
@@ -71,7 +70,6 @@
 
 ## 🚫 Fuera de Alcance / Decisiones de No-Hacer
 
-- **Librerías pesadas de renderizado Canvas/WebGL/D3:** amenazan el tope de `< 2 MiB` del bundle único offline; el SVG paginado accesible cubre workspaces grandes sin sobrecarga.
-- **Visor de grafos taint SARIF `codeFlows`/`threadFlows`:** pospuesto porque los emisores del núcleo producen `0` `codeFlows` actualmente.
+- **Librerías pesadas de renderizado Canvas/WebGL/D3:** amenazan el tope de `< 2 MiB` del bundle único offline; el SVG paginado accesible y los desplegables nativos `<details>`/`<ol>` para `codeFlows` SARIF cubren workspaces grandes sin sobrecarga.
 - **Operaciones mutantes desde la UI:** ejecutar tests, editar archivos, aplicar parches, invocar Docker o correr `git commit`/`git push` desde el estudio.
 - **Activos externos, fuentes remotas, CDNs o peticiones de red salientes:** estrictamente prohibidos por la política CSP default-deny sin red de `SEP-1865`.

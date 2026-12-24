@@ -27,7 +27,6 @@
 
 ## ⏳ Post-`v1.2.0` Backlog (Optional / Deferred)
 
-- [ ] Evaluate optional SARIF `codeFlows`/`threadFlows` taint visualization only if core emitters produce taint flow graphs while keeping single-file bundle `< 2 MiB` and `1` model-visible tool (`open_qa11x_studio`).
 - [ ] Track future `SEP-1865` host theme/locale extensions strictly additively within `schemas/sep1865-server-contract.v1.schema.json`.
 
 ---
@@ -71,7 +70,6 @@
 
 ## 🚫 Out of Scope / Non-Goals
 
-- **Heavy Canvas/WebGL/D3 graph rendering libraries:** threatens the `< 2 MiB` single-file offline bundle cap; paginated accessible SVG covers large workspaces cleanly.
-- **SARIF `codeFlows`/`threadFlows` taint graph viewer:** deferred because core emitters currently produce `0` `codeFlows`.
+- **Heavy Canvas/WebGL/D3 graph rendering libraries:** threatens the `< 2 MiB` single-file offline bundle cap; paginated accessible SVG and native `<details>`/`<ol>` SARIF `codeFlows` disclosures cover large workspaces cleanly.
 - **Mutating IDE/Studio operations:** executing tests, editing files, fixing findings, invoking Docker, or running `git commit`/`git push` from the UI.
 - **External assets, remote fonts, CDNs, or outbound network fetches:** strictly prohibited by `SEP-1865` zero-network default-deny CSP.

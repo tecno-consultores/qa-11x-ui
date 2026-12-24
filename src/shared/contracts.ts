@@ -56,6 +56,8 @@ export const DEFAULT_AST_HOP_DEPTH = 1;
 export const MAX_AST_HOP_DEPTH = 4;
 export const DEFAULT_SARIF_PAGE_SIZE = 50;
 export const MAX_SARIF_PAGE_SIZE = 100;
+export const MAX_SARIF_CODE_FLOWS = 5;
+export const MAX_SARIF_THREAD_FLOW_STEPS = 32;
 
 export const FORENSIC_DIMENSIONS: readonly ForensicDimension[] = [
   'skill_timeline',
@@ -283,6 +285,17 @@ export interface SessionForensicsPayload {
   readonly truncated: boolean;
 }
 
+export interface SarifCodeFlowStep {
+  readonly file: string;
+  readonly line: number;
+  readonly message?: string;
+}
+
+export interface SarifCodeFlow {
+  readonly message?: string;
+  readonly steps: readonly SarifCodeFlowStep[];
+}
+
 export interface SarifFindingItem {
   readonly ruleId: string;
   readonly severity: SarifSeverity;
@@ -293,6 +306,7 @@ export interface SarifFindingItem {
   readonly suppressed: boolean;
   readonly fingerprint?: string;
   readonly baselineStatus?: SarifBaselineStatus;
+  readonly codeFlows?: readonly SarifCodeFlow[];
 }
 
 export interface SarifSummaryPayload {
