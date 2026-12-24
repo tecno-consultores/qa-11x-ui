@@ -13,7 +13,7 @@
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Estándar QA-11X):**
 > 1. Este archivo registra **únicamente hitos activos (`🚧 En Progreso`) y planificados (`⏳ Pendiente`)** para que mantenedores y agentes IA vean siempre las prioridades vigentes sin ruido histórico de tokens.
 > 2. Al alcanzar el `100%` en un hito, resume los entregables bajo `## [Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md) (y su par canónico `CHANGELOG.md`), y gradúalo fuera de `ROADMAP.md` / `ROADMAP.es.md`.
-> 3. **Historial Entregado (`v0.1.0–v1.1.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md) y `git log`.
+> 3. **Historial Entregado (`v0.1.0–v1.2.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/specs/features/v020-forensics-csp-and-publish.spec.md`](docs/specs/features/v020-forensics-csp-and-publish.spec.md), [`docs/specs/features/v110-baseline-mutation-cosign.spec.md`](docs/specs/features/v110-baseline-mutation-cosign.spec.md), [`docs/specs/features/v120-doctor-and-upgrade.spec.md`](docs/specs/features/v120-doctor-and-upgrade.spec.md) y `git log`.
 
 ---
 
@@ -21,11 +21,11 @@
 
 | Hito | Alcance y Versión Objetivo | Prioridad, Ola y Dependencias | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Backlog Post-`v1.1.0`** | `v1.2.0+` — Vistas Visuales Opcionales y Mantenimiento Aditivo | P3 · Opcional · Cero cambios con ruptura en `SEP-1865` v1 | ⏳ Pendiente | 0% |
+| **Backlog Post-`v1.2.0`** | `v1.3.0+` — Vistas Visuales Opcionales y Mantenimiento Aditivo | P3 · Opcional · Cero cambios con ruptura en `SEP-1865` v1 | ⏳ Pendiente | 0% |
 
 ---
 
-## ⏳ Backlog Post-`v1.1.0` (Opcional / Pospuesto)
+## ⏳ Backlog Post-`v1.2.0` (Opcional / Pospuesto)
 
 - [ ] Evaluar vista opcional de flujos `codeFlows`/`threadFlows` únicamente si los emisores del núcleo producen grafos de taint, manteniendo el bundle único `< 2 MiB` y `1` tool visible al modelo (`open_qa11x_studio`).
 - [ ] Seguir futuras extensiones de tema/idioma del host `SEP-1865` de forma estrictamente aditiva dentro de `schemas/sep1865-server-contract.v1.schema.json`.
